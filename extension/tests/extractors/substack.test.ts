@@ -1,6 +1,11 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { substackExtractor } from "../../src/extractors/substack";
-import { disableNetwork, makeContext, makeSnapshot } from "../fixtures/snapshots";
+import {
+  disableNetwork,
+  makeContext,
+  makeSnapshot,
+  node,
+} from "../fixtures/snapshots";
 
 beforeAll(disableNetwork);
 
@@ -52,7 +57,9 @@ describe("substack extractor", () => {
   it("uses the JSON-LD publisher when og:site_name is missing", async () => {
     const snapshot = postPage();
     delete snapshot.meta["og:site_name"];
-    snapshot.jsonLd.publisher = "Notes from the Field (JSON-LD)";
+    snapshot.jsonLd = [
+      node({ types: ["NewsArticle"], publisher: "Notes from the Field (JSON-LD)" }),
+    ];
 
     const result = await substackExtractor.extract(makeContext(snapshot).context);
     expect(result.publication).toBe("Notes from the Field (JSON-LD)");
@@ -75,10 +82,13 @@ describe("substack extractor", () => {
   it("falls back to JSON-LD headline and description", async () => {
     const snapshot = makeSnapshot(POST, {
       documentTitle: "Ignored",
-      jsonLd: {
-        headline: "Headline from JSON-LD",
-        description: "Description from JSON-LD.",
-      },
+      jsonLd: [
+        {
+          types: ["NewsArticle"],
+          headline: "Headline from JSON-LD",
+          description: "Description from JSON-LD.",
+        },
+      ],
     });
 
     const result = await substackExtractor.extract(makeContext(snapshot).context);

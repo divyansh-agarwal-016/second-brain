@@ -1,6 +1,11 @@
 import { beforeAll, describe, expect, it } from "vitest";
-import { youtubeExtractor } from "../../src/extractors/youtube";
-import { disableNetwork, makeContext, makeSnapshot } from "../fixtures/snapshots";
+import { STALE_WARNING, youtubeExtractor } from "../../src/extractors/youtube";
+import {
+  disableNetwork,
+  makeContext,
+  makeSnapshot,
+  node,
+} from "../fixtures/snapshots";
 
 const VIDEO_ID = "aBcDeFgHiJ1";
 const NEW_ID = "NEWvideo001";
@@ -64,7 +69,7 @@ describe("youtube extractor: regular video", () => {
     const snapshot = makeSnapshot(watchUrl(VIDEO_ID), {
       documentTitle: "Some video - YouTube",
       youtube: { liveTitle: "Some video" },
-      jsonLd: { types: ["VideoObject"], description: "From structured data." },
+      jsonLd: [{ types: ["VideoObject"], description: "From structured data." }],
     });
 
     const result = await youtubeExtractor.extract(makeContext(snapshot).context);
@@ -281,7 +286,7 @@ describe("youtube extractor: podcast classification", () => {
 
   it("classifies PodcastEpisode structured data as Podcast", async () => {
     const snapshot = videoPage();
-    snapshot.jsonLd.types = ["PodcastEpisode"];
+    snapshot.jsonLd = [node({ types: ["PodcastEpisode"] })];
 
     const result = await youtubeExtractor.extract(makeContext(snapshot).context);
     expect(result.type).toBe("Podcast");
@@ -446,5 +451,161 @@ describe("youtube extractor: stale SPA metadata", () => {
 
     expect(fetchYouTubeOEmbed).not.toHaveBeenCalled();
     expect(result.warning).not.toBeNull();
+  });
+});
+
+describe("youtube extractor: notification counts", () => {
+  it.each([
+    ["(3) Building a Second Brain - YouTube", "Building a Second Brain"],
+    ["(9+) Building a Second Brain - YouTube", "Building a Second Brain"],
+    ["(42) Building a Second Brain - YouTube", "Building a Second Brain"],
+  ])("strips the count from %s", async (documentTitle, expected) => {
+    const result = await youtubeExtractor.extract(
+      makeContext(makeSnapshot(watchUrl(VIDEO_ID), { documentTitle })).context,
+    );
+    expect(result.title).toBe(expected);
+  });
+
+  it("keeps a title that genuinely starts with a year in parentheses", async () => {
+    const result = await youtubeExtractor.extract(
+      makeContext(
+        makeSnapshot(watchUrl(VIDEO_ID), { documentTitle: "(2024) Year in review - YouTube" }),
+      ).context,
+    );
+    expect(result.title).toBe("(2024) Year in review");
+  });
+
+  it("does not treat a notification count as a stale title", async () => {
+    const snapshot = videoPage();
+    snapshot.documentTitle = "(3) Building a Second Brain in 10 Minutes - YouTube";
+    const { context, fetchYouTubeOEmbed } = makeContext(snapshot);
+
+    const result = await youtubeExtractor.extract(context);
+
+    expect(fetchYouTubeOEmbed).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      title: "Building a Second Brain in 10 Minutes",
+      description: "A short walkthrough of capturing notes into Notion.",
+      warning: null,
+    });
+  });
+
+  it("does not flag a live title that itself starts with a short number", async () => {
+    // "(10) Tips" is a real title; document.title is "(10) Tips - YouTube".
+    const snapshot = makeSnapshot(watchUrl(VIDEO_ID), {
+      documentTitle: "(10) Tips for notes - YouTube",
+      meta: { "og:title": "(10) Tips for notes" },
+      youtube: { liveTitle: "(10) Tips for notes" },
+    });
+    const { context, fetchYouTubeOEmbed } = makeContext(snapshot);
+
+    const result = await youtubeExtractor.extract(context);
+
+    expect(fetchYouTubeOEmbed).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ title: "(10) Tips for notes", warning: null });
+  });
+});
+
+describe("youtube extractor: stale SPA metadata, further cases", () => {
+  it("uses document.title and warns when titles conflict and oEmbed fails", async () => {
+    const snapshot = makeSnapshot(watchUrl(NEW_ID), {
+      documentTitle: "New video title - YouTube",
+      meta: { "og:description": "Description of the old video." },
+      youtube: { liveTitle: "Old video title" },
+    });
+    const { context, fetchYouTubeOEmbed } = makeContext(snapshot);
+
+    const result = await youtubeExtractor.extract(context);
+
+    expect(fetchYouTubeOEmbed).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({
+      title: "New video title",
+      description: null,
+      warning: STALE_WARNING,
+    });
+  });
+
+  it("ignores stale JSON-LD descriptions", async () => {
+    const snapshot = makeSnapshot(watchUrl(NEW_ID), {
+      documentTitle: "New video title - YouTube",
+      canonicalUrl: watchUrl(OLD_ID),
+      jsonLd: [{ types: ["VideoObject"], description: "Old JSON-LD description." }],
+      youtube: { liveTitle: "New video title" },
+    });
+
+    const result = await youtubeExtractor.extract(makeContext(snapshot).context);
+    expect(result.description).toBeNull();
+  });
+
+  it("ignores a stale PodcastEpisode type left over from the previous page", async () => {
+    // Previous page was a podcast episode; the new one is a regular video.
+    const snapshot = makeSnapshot(watchUrl(NEW_ID), {
+      documentTitle: "New video title - YouTube",
+      canonicalUrl: watchUrl(OLD_ID),
+      meta: { "og:title": "Old episode", "og:type": "podcast.episode" },
+      jsonLd: [{ types: ["PodcastEpisode"], name: "Old episode" }],
+      youtube: { liveTitle: "New video title" },
+    });
+
+    const result = await youtubeExtractor.extract(makeContext(snapshot).context);
+    expect(result.type).toBe("Video");
+  });
+
+  it("still trusts a live podcast marker on a stale page", async () => {
+    const snapshot = makeSnapshot(watchUrl(NEW_ID), {
+      documentTitle: "New episode - YouTube",
+      canonicalUrl: watchUrl(OLD_ID),
+      youtube: { liveTitle: "New episode", hasPodcastMarker: true },
+    });
+
+    const result = await youtubeExtractor.extract(makeContext(snapshot).context);
+    expect(result.type).toBe("Podcast");
+  });
+
+  it("does not use a stale og:image for a stale playlist", async () => {
+    const snapshot = makeSnapshot("https://www.youtube.com/playlist?list=PLnew", {
+      documentTitle: "New playlist - YouTube",
+      canonicalUrl: "https://www.youtube.com/playlist?list=PLold",
+      meta: {
+        "og:title": "Old playlist",
+        "og:description": "Old playlist description.",
+        "og:image": "https://i.ytimg.com/vi/oldfirst000/hqdefault.jpg",
+      },
+      youtube: { liveTitle: "New playlist" },
+    });
+
+    expect(await youtubeExtractor.extract(makeContext(snapshot).context)).toMatchObject({
+      title: "New playlist",
+      type: "Course",
+      description: null,
+      thumbnailUrl: null,
+      warning: STALE_WARNING,
+    });
+  });
+
+  it("keeps the live playlist thumbnail on a stale playlist", async () => {
+    const snapshot = makeSnapshot("https://www.youtube.com/playlist?list=PLnew", {
+      documentTitle: "New playlist - YouTube",
+      canonicalUrl: "https://www.youtube.com/playlist?list=PLold",
+      youtube: {
+        liveTitle: "New playlist",
+        playlistThumbnailUrl: "https://i.ytimg.com/vi/newfirst000/hqdefault.jpg",
+      },
+    });
+
+    const result = await youtubeExtractor.extract(makeContext(snapshot).context);
+    expect(result.thumbnailUrl).toBe("https://i.ytimg.com/vi/newfirst000/hqdefault.jpg");
+  });
+
+  it("does not warn on a fresh playlist page", async () => {
+    const snapshot = makeSnapshot("https://www.youtube.com/playlist?list=PLcourse123", {
+      documentTitle: "Intro to Distributed Systems - YouTube",
+      canonicalUrl: "https://www.youtube.com/playlist?list=PLcourse123",
+      meta: { "og:title": "Intro to Distributed Systems" },
+      youtube: { liveTitle: "Intro to Distributed Systems" },
+    });
+
+    const result = await youtubeExtractor.extract(makeContext(snapshot).context);
+    expect(result.warning).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import {
   hostnameWithoutWww,
   metaText,
   metaValue,
+  selectContentNode,
   TITLE_MAX_LENGTH,
 } from "./helpers";
 import type { Extractor, ExtractionContext, PageMetadata } from "./types";
@@ -24,36 +25,37 @@ export const genericExtractor: Extractor = {
       // Keep metadata-only fallbacks below.
     }
 
+    const { snapshot } = context;
+    const jsonLd = selectContentNode(snapshot.jsonLd);
+    const microdata = selectContentNode(snapshot.microdata);
+
     const title =
       firstText(
-        metaValue(context.snapshot, "og:title"),
-        metaValue(context.snapshot, "twitter:title"),
-        context.snapshot.jsonLd.headline,
-        context.snapshot.jsonLd.name,
-        context.snapshot.microdata.headline,
-        context.snapshot.documentTitle,
+        metaValue(snapshot, "og:title"),
+        metaValue(snapshot, "twitter:title"),
+        jsonLd?.headline,
+        jsonLd?.name,
+        microdata?.headline,
+        microdata?.name,
+        snapshot.documentTitle,
         context.tabTitle,
       ) ?? "Untitled page";
 
     const description =
-      metaText(
-        context.snapshot,
-        "og:description",
-        "twitter:description",
-        "description",
-      ) ??
-      cleanText(context.snapshot.jsonLd.description) ??
-      cleanText(context.snapshot.microdata.description);
+      metaText(snapshot, "og:description", "twitter:description", "description") ??
+      cleanText(jsonLd?.description) ??
+      cleanText(microdata?.description);
 
     const publication =
-      metaText(context.snapshot, "og:site_name", "application-name") ??
-      cleanText(context.snapshot.jsonLd.publisher) ??
+      metaText(snapshot, "og:site_name", "application-name") ??
+      cleanText(jsonLd?.publisher) ??
+      cleanText(microdata?.publisher) ??
       hostnameWithoutWww(hostname);
 
     const thumbnailUrl =
       resolveHttpUrl(
         metaValue(
-          context.snapshot,
+          snapshot,
           "og:image",
           "og:image:url",
           "og:image:secure_url",
@@ -62,16 +64,14 @@ export const genericExtractor: Extractor = {
         ),
         context.activeUrl,
       ) ??
-      resolveHttpUrl(context.snapshot.jsonLd.image, context.activeUrl) ??
-      resolveHttpUrl(context.snapshot.microdata.image, context.activeUrl);
+      resolveHttpUrl(jsonLd?.image, context.activeUrl) ??
+      resolveHttpUrl(microdata?.image, context.activeUrl);
 
     return {
       title: cleanText(title, TITLE_MAX_LENGTH) ?? "Untitled page",
       url: chooseCanonicalUrl(
         context.activeUrl,
-        context.snapshot.canonicalUrl ??
-          context.snapshot.jsonLd.url ??
-          context.snapshot.microdata.url,
+        snapshot.canonicalUrl ?? jsonLd?.url ?? microdata?.url,
       ),
       type: "Blog",
       description,

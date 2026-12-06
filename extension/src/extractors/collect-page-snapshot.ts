@@ -1,4 +1,4 @@
-import type { JsonLdSummary, PageSnapshot } from "./types";
+import type { PageSnapshot, StructuredNode } from "./types";
 
 /**
  * Runs inside the active tab via `browser.scripting.executeScript`.
@@ -72,15 +72,7 @@ export function collectPageSnapshot(): PageSnapshot {
     // A page with an unusual DOM should still fall back to tab metadata.
   }
 
-  const jsonLd: JsonLdSummary = {
-    types: [],
-    headline: null,
-    name: null,
-    description: null,
-    image: null,
-    url: null,
-    publisher: null,
-  };
+  const maxNodes = 50;
 
   const readString = (value: unknown): string | null => {
     return typeof value === "string" && value.trim() ? value.trim() : null;
@@ -114,12 +106,31 @@ export function collectPageSnapshot(): PageSnapshot {
     return null;
   };
 
+  const readName = (value: unknown): string | null => {
+    if (Array.isArray(value)) {
+      return value.length > 0 ? readName(value[0]) : null;
+    }
+    if (value && typeof value === "object") {
+      return readString((value as Record<string, unknown>)["name"]);
+    }
+    return readString(value);
+  };
+
+  // Each typed JSON-LD object becomes its own node. Fields are never merged
+  // across nodes, so a WebSite or Organization node cannot leak its name, URL
+  // or description into the article. Nested objects such as `author` or
+  // `publisher` are read as properties, not collected as nodes.
+  const jsonLd: StructuredNode[] = [];
   const seenNodes = new Set<object>();
 
-  const visitJsonLd = (value: unknown): void => {
+  const visitJsonLd = (value: unknown, depth: number): void => {
+    if (depth > 4 || jsonLd.length >= maxNodes) {
+      return;
+    }
+
     if (Array.isArray(value)) {
       for (const item of value) {
-        visitJsonLd(item);
+        visitJsonLd(item, depth + 1);
       }
       return;
     }
@@ -130,41 +141,28 @@ export function collectPageSnapshot(): PageSnapshot {
     seenNodes.add(value);
 
     const record = value as Record<string, unknown>;
-    visitJsonLd(record["@graph"]);
+    const rawTypes = Array.isArray(record["@type"])
+      ? record["@type"]
+      : [record["@type"]];
+    const types = rawTypes
+      .map((type) => readString(type))
+      .filter((type): type is string => Boolean(type));
 
-    const type = record["@type"];
-    if (typeof type === "string") {
-      jsonLd.types.push(type);
-    } else if (Array.isArray(type)) {
-      for (const item of type) {
-        if (typeof item === "string") {
-          jsonLd.types.push(item);
-        }
-      }
-    }
-
-    if (!jsonLd.headline) {
-      jsonLd.headline = readString(record["headline"]);
-    }
-    if (!jsonLd.name) {
-      jsonLd.name = readString(record["name"]);
-    }
-    if (!jsonLd.description) {
-      jsonLd.description = readString(record["description"]);
-    }
-    if (!jsonLd.image) {
-      jsonLd.image = readImage(record["image"]);
-    }
-    if (!jsonLd.url) {
-      jsonLd.url = readString(record["url"]);
+    if (types.length > 0) {
+      jsonLd.push({
+        types,
+        headline: readString(record["headline"]),
+        name: readString(record["name"]),
+        description: readString(record["description"]),
+        image: resolveUrl(
+          readImage(record["image"]) ?? readImage(record["thumbnailUrl"]),
+        ),
+        url: resolveUrl(readString(record["url"])),
+        publisher: readName(record["publisher"]),
+      });
     }
 
-    const publisher = record["publisher"];
-    if (!jsonLd.publisher && publisher && typeof publisher === "object") {
-      jsonLd.publisher = readString(
-        (publisher as Record<string, unknown>)["name"],
-      );
-    }
+    visitJsonLd(record["@graph"], depth + 1);
   };
 
   try {
@@ -179,7 +177,7 @@ export function collectPageSnapshot(): PageSnapshot {
       }
 
       try {
-        visitJsonLd(JSON.parse(raw));
+        visitJsonLd(JSON.parse(raw), 0);
       } catch {
         // Ignore malformed structured data; another source may still work.
       }
@@ -187,8 +185,6 @@ export function collectPageSnapshot(): PageSnapshot {
   } catch {
     // Ignore pages whose structured data cannot be read.
   }
-
-  jsonLd.types = Array.from(new Set(jsonLd.types));
 
   const textOf = (selector: string): string | null => {
     try {
@@ -235,18 +231,95 @@ export function collectPageSnapshot(): PageSnapshot {
   const canonicalElement = document.querySelector('link[rel="canonical"]');
   const canonicalUrl = resolveUrl(canonicalElement?.getAttribute("href") ?? null);
 
-  const microdata = {
-    headline: textOf('[itemprop="headline"]'),
-    description: textOf('[itemprop="description"]'),
-    image: resolveUrl(
-      attrOf('[itemprop="image"]', "src") ??
-        attrOf('[itemprop="image"]', "content"),
-    ),
-    url: resolveUrl(
-      attrOf('[itemprop="url"]', "href") ??
-        attrOf('[itemprop="url"]', "content"),
-    ),
+  // Each `[itemscope][itemtype]` becomes its own item, holding only the
+  // properties it owns. A property inside a nested item (for example the
+  // `url` of an author Person) belongs to that nested item, never its parent.
+  const microdata: StructuredNode[] = [];
+
+  const owningScope = (element: Element): Element | null => {
+    const start = element.hasAttribute("itemscope")
+      ? element.parentElement
+      : element;
+    return start?.closest("[itemscope]") ?? null;
   };
+
+  const propertyValue = (element: Element): string | null => {
+    const content = element.getAttribute("content");
+    if (content !== null) {
+      return content.trim() || null;
+    }
+
+    const tag = element.tagName.toLowerCase();
+    if (tag === "a" || tag === "link" || tag === "area") {
+      return resolveUrl(element.getAttribute("href"));
+    }
+    if (["img", "source", "video", "audio", "iframe", "embed"].includes(tag)) {
+      return resolveUrl(element.getAttribute("src"));
+    }
+    if (tag === "meta") {
+      return null;
+    }
+
+    const text = element.textContent?.replace(/\s+/g, " ").trim();
+    return text ? text.slice(0, 1_000) : null;
+  };
+
+  try {
+    const scopes = Array.from(
+      document.querySelectorAll("[itemscope][itemtype]"),
+    ).slice(0, maxNodes);
+
+    for (const scope of scopes) {
+      const item: StructuredNode = {
+        types: (scope.getAttribute("itemtype") ?? "")
+          .split(/\s+/)
+          .filter(Boolean),
+        headline: null,
+        name: null,
+        description: null,
+        image: null,
+        url: null,
+        publisher: null,
+      };
+
+      for (const property of Array.from(scope.querySelectorAll("[itemprop]"))) {
+        if (owningScope(property) !== scope) {
+          continue;
+        }
+
+        const names = (property.getAttribute("itemprop") ?? "")
+          .split(/\s+/)
+          .filter(Boolean);
+
+        if (property.hasAttribute("itemscope")) {
+          // A nested item. Only its name is useful, and only as publisher.
+          if (names.includes("publisher") && !item.publisher) {
+            const nameElement = property.querySelector('[itemprop~="name"]');
+            item.publisher = nameElement ? propertyValue(nameElement) : null;
+          }
+          continue;
+        }
+
+        for (const name of names) {
+          if (name === "headline" && !item.headline) {
+            item.headline = propertyValue(property);
+          } else if (name === "name" && !item.name) {
+            item.name = propertyValue(property);
+          } else if (name === "description" && !item.description) {
+            item.description = propertyValue(property);
+          } else if (name === "image" && !item.image) {
+            item.image = resolveUrl(propertyValue(property));
+          } else if (name === "url" && !item.url) {
+            item.url = resolveUrl(propertyValue(property));
+          }
+        }
+      }
+
+      microdata.push(item);
+    }
+  } catch {
+    // Ignore pages whose microdata cannot be read.
+  }
 
   const youtube = {
     liveTitle: firstTextOf([

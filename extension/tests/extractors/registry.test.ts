@@ -53,6 +53,17 @@ describe("selectExtractor", () => {
 
   it("selects youtube for a fully-qualified hostname with a trailing dot", () => {
     expect(select("https://www.youtube.com./watch?v=aBcDeFgHiJ1")).toBe("youtube");
+    expect(select("https://youtu.be./aBcDeFgHiJ1")).toBe("youtube");
+  });
+
+  it("selects medium and substack for hostnames with a trailing dot", () => {
+    expect(select("https://medium.com./@jane/post")).toBe("medium");
+    expect(select("https://notes.substack.com./p/post")).toBe("substack");
+  });
+
+  it("does not let a trailing dot turn a lookalike into a match", () => {
+    expect(select("https://notyoutube.com./watch?v=aBcDeFgHiJ1")).toBe("generic");
+    expect(select("https://youtube.com.evil.test./watch")).toBe("generic");
   });
 
   it.each([

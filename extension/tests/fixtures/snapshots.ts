@@ -3,9 +3,8 @@ import type { YouTubeOEmbedMetadata } from "@sbc/shared";
 import { createFallbackSnapshot } from "../../src/extractors/snapshot";
 import type {
   ExtractionContext,
-  JsonLdSummary,
-  MicrodataSummary,
   PageSnapshot,
+  StructuredNode,
   YouTubeSnapshot,
 } from "../../src/extractors/types";
 
@@ -21,9 +20,25 @@ export interface SnapshotOverrides {
   documentTitle?: string;
   meta?: Record<string, string>;
   canonicalUrl?: string | null;
-  jsonLd?: Partial<JsonLdSummary>;
-  microdata?: Partial<MicrodataSummary>;
+  /** JSON-LD nodes in document order. Omitted fields default to null. */
+  jsonLd?: Array<Partial<StructuredNode>>;
+  /** Microdata items in document order. Omitted fields default to null. */
+  microdata?: Array<Partial<StructuredNode>>;
   youtube?: Partial<YouTubeSnapshot>;
+}
+
+/** A structured-data node, as the collector emits for one JSON-LD object or itemscope. */
+export function node(fields: Partial<StructuredNode>): StructuredNode {
+  return {
+    types: [],
+    headline: null,
+    name: null,
+    description: null,
+    image: null,
+    url: null,
+    publisher: null,
+    ...fields,
+  };
 }
 
 export function makeSnapshot(
@@ -37,8 +52,8 @@ export function makeSnapshot(
     documentTitle: base.documentTitle,
     meta: { ...overrides.meta },
     canonicalUrl: overrides.canonicalUrl ?? null,
-    jsonLd: { ...base.jsonLd, ...overrides.jsonLd },
-    microdata: { ...base.microdata, ...overrides.microdata },
+    jsonLd: (overrides.jsonLd ?? []).map(node),
+    microdata: (overrides.microdata ?? []).map(node),
     youtube: { ...base.youtube, ...overrides.youtube },
   };
 }

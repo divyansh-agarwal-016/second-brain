@@ -149,14 +149,16 @@ describe("generic extractor: JSON-LD", () => {
     // Collector output for one <script type="application/ld+json"> BlogPosting.
     const snapshot = makeSnapshot(TRACKED, {
       documentTitle: "How X works | Example Blog",
-      jsonLd: {
-        types: ["BlogPosting"],
-        headline: "How X Works (JSON-LD)",
-        description: "Structured description.",
-        image: "https://cdn.example.net/jsonld.png",
-        url: ARTICLE,
-        publisher: "Example Publishing",
-      },
+      jsonLd: [
+        {
+          types: ["BlogPosting"],
+          headline: "How X Works (JSON-LD)",
+          description: "Structured description.",
+          image: "https://cdn.example.net/jsonld.png",
+          url: ARTICLE,
+          publisher: "Example Publishing",
+        },
+      ],
     });
 
     expect(await genericExtractor.extract(makeContext(snapshot).context)).toMatchObject({
@@ -177,19 +179,26 @@ describe("generic extractor: JSON-LD", () => {
    *    { "@type": "BlogPosting", "headline": "How X works", "url": "<article>",
    *      "description": "What X does and why." }]
    *
-   * The collector keeps the first `name`, `description` and `url` it sees in
-   * any node, so the WebSite node's values win.
+   * The WebSite node comes first, so any "first value wins" merge would pick
+   * the site's name, URL and tagline instead of the article's.
    */
   function graphPage() {
     return makeSnapshot(TRACKED, {
       documentTitle: "How X works | Example Blog",
-      jsonLd: {
-        types: ["WebSite", "BlogPosting"],
-        headline: "How X works",
-        name: "Example Blog",
-        description: "Notes on systems",
-        url: "https://blog.example.com/",
-      },
+      jsonLd: [
+        {
+          types: ["WebSite"],
+          name: "Example Blog",
+          description: "Notes on systems",
+          url: "https://blog.example.com/",
+        },
+        {
+          types: ["BlogPosting"],
+          headline: "How X works",
+          description: "What X does and why.",
+          url: ARTICLE,
+        },
+      ],
     });
   }
 
@@ -200,27 +209,154 @@ describe("generic extractor: JSON-LD", () => {
 
   it("does not replace the article URL with the WebSite URL from a @graph", async () => {
     const result = await genericExtractor.extract(makeContext(graphPage()).context);
-    expect(result.url).toBe(`${ARTICLE}?ref=home`);
+    expect(result.url).not.toBe("https://blog.example.com/");
+    // The BlogPosting's own same-site URL is a valid canonical source.
+    expect(result.url).toBe(ARTICLE);
   });
 
   it("does not use the WebSite tagline as the article description", async () => {
     const result = await genericExtractor.extract(makeContext(graphPage()).context);
     expect(result.description).not.toBe("Notes on systems");
+    expect(result.description).toBe("What X does and why.");
+  });
+
+  it("selects the article node regardless of its position in the graph", async () => {
+    const snapshot = graphPage();
+    snapshot.jsonLd.reverse();
+
+    expect(await genericExtractor.extract(makeContext(snapshot).context)).toMatchObject({
+      title: "How X works",
+      url: ARTICLE,
+      description: "What X does and why.",
+    });
   });
 
   it("does not use an Organization name as the article title", async () => {
     // Only an Organization node is present; the real title is document.title.
     const snapshot = makeSnapshot(ARTICLE, {
       documentTitle: "How X works",
-      jsonLd: {
-        types: ["Organization"],
-        name: "Example Inc.",
-        url: "https://blog.example.com/",
-      },
+      jsonLd: [
+        {
+          types: ["Organization"],
+          name: "Example Inc.",
+          url: "https://blog.example.com/",
+        },
+      ],
     });
 
     const result = await genericExtractor.extract(makeContext(snapshot).context);
     expect(result.title).toBe("How X works");
+    expect(result.url).toBe(ARTICLE);
+  });
+
+  it("ignores site-level nodes: WebSite, Person, BreadcrumbList, NewsMediaOrganization", async () => {
+    const snapshot = makeSnapshot(TRACKED, {
+      documentTitle: "How X works",
+      meta: { description: "Plain meta description." },
+      jsonLd: [
+        { types: ["WebSite"], name: "Example Blog", url: "https://blog.example.com/" },
+        { types: ["Person"], name: "Jane Doe", url: "https://blog.example.com/authors/jane" },
+        { types: ["BreadcrumbList"], name: "Breadcrumbs" },
+        { types: ["NewsMediaOrganization"], name: "Example Media" },
+      ],
+    });
+
+    expect(await genericExtractor.extract(makeContext(snapshot).context)).toMatchObject({
+      title: "How X works",
+      url: `${ARTICLE}?ref=home`,
+      description: "Plain meta description.",
+    });
+  });
+
+  it("ignores untyped JSON-LD objects", async () => {
+    const snapshot = makeSnapshot(ARTICLE, {
+      documentTitle: "How X works",
+      jsonLd: [{ name: "Untyped", url: "https://blog.example.com/" }],
+    });
+
+    const result = await genericExtractor.extract(makeContext(snapshot).context);
+    expect(result).toMatchObject({ title: "How X works", url: ARTICLE });
+  });
+
+  it("recognises article subtypes and schema.org IRIs", async () => {
+    for (const type of [
+      "NewsArticle",
+      "TechArticle",
+      "ScholarlyArticle",
+      "SocialMediaPosting",
+      "https://schema.org/BlogPosting",
+      "schema:Article",
+    ]) {
+      const snapshot = makeSnapshot(ARTICLE, {
+        documentTitle: "Document title",
+        jsonLd: [
+          { types: ["WebSite"], name: "Example Blog" },
+          { types: [type], headline: `Headline for ${type}` },
+        ],
+      });
+
+      const result = await genericExtractor.extract(makeContext(snapshot).context);
+      expect(result.title).toBe(`Headline for ${type}`);
+    }
+  });
+
+  it("prefers an article node over a WebPage node", async () => {
+    const snapshot = makeSnapshot(ARTICLE, {
+      documentTitle: "Document title",
+      jsonLd: [
+        { types: ["WebPage"], name: "How X works | Example Blog", description: "Page description." },
+        { types: ["Article"], headline: "How X works", description: "Article description." },
+      ],
+    });
+
+    expect(await genericExtractor.extract(makeContext(snapshot).context)).toMatchObject({
+      title: "How X works",
+      description: "Article description.",
+    });
+  });
+
+  it("falls back to a WebPage node when there is no article node", async () => {
+    const snapshot = makeSnapshot(TRACKED, {
+      documentTitle: "Document title",
+      jsonLd: [
+        { types: ["WebSite"], name: "Example Blog", description: "Notes on systems" },
+        {
+          types: ["WebPage"],
+          name: "How X works",
+          description: "Page description.",
+          url: ARTICLE,
+        },
+      ],
+    });
+
+    expect(await genericExtractor.extract(makeContext(snapshot).context)).toMatchObject({
+      title: "How X works",
+      description: "Page description.",
+      url: ARTICLE,
+    });
+  });
+
+  it("still lets Open Graph and canonical metadata win over JSON-LD", async () => {
+    const snapshot = graphPage();
+    snapshot.meta["og:title"] = "OG title";
+    snapshot.meta["og:description"] = "OG description.";
+    snapshot.canonicalUrl = `${ARTICLE}/`;
+
+    expect(await genericExtractor.extract(makeContext(snapshot).context)).toMatchObject({
+      title: "OG title",
+      description: "OG description.",
+      url: `${ARTICLE}/`,
+    });
+  });
+
+  it("ignores a JSON-LD article URL on a different site", async () => {
+    const snapshot = makeSnapshot(TRACKED, {
+      documentTitle: "How X works",
+      jsonLd: [{ types: ["Article"], headline: "How X works", url: "https://evil.test/x" }],
+    });
+
+    const result = await genericExtractor.extract(makeContext(snapshot).context);
+    expect(result.url).toBe(`${ARTICLE}?ref=home`);
   });
 });
 
@@ -228,12 +364,16 @@ describe("generic extractor: microdata", () => {
   it("uses article microdata", async () => {
     const snapshot = makeSnapshot(TRACKED, {
       documentTitle: "Document title",
-      microdata: {
-        headline: "Microdata headline",
-        description: "Microdata description.",
-        image: "https://cdn.example.net/md.png",
-        url: ARTICLE,
-      },
+      microdata: [
+        {
+          types: ["https://schema.org/BlogPosting"],
+          headline: "Microdata headline",
+          description: "Microdata description.",
+          image: "https://cdn.example.net/md.png",
+          url: ARTICLE,
+          publisher: "Example Publishing",
+        },
+      ],
     });
 
     expect(await genericExtractor.extract(makeContext(snapshot).context)).toMatchObject({
@@ -241,18 +381,59 @@ describe("generic extractor: microdata", () => {
       description: "Microdata description.",
       thumbnailUrl: "https://cdn.example.net/md.png",
       url: ARTICLE,
+      publication: "Example Publishing",
     });
   });
 
   it("does not replace the article URL with an unrelated itemprop=url link", async () => {
-    // The first [itemprop="url"] on many blogs is the author's profile link.
+    // The first [itemprop="url"] on many blogs is the author's profile link,
+    // inside a nested Person item. The article item itself has no url.
     const snapshot = makeSnapshot(ARTICLE, {
       documentTitle: "How X works",
-      microdata: { url: "https://blog.example.com/authors/jane" },
+      microdata: [
+        { types: ["https://schema.org/BlogPosting"], headline: "How X works" },
+        {
+          types: ["https://schema.org/Person"],
+          name: "Jane Doe",
+          url: "https://blog.example.com/authors/jane",
+        },
+      ],
     });
 
     const result = await genericExtractor.extract(makeContext(snapshot).context);
     expect(result.url).toBe(ARTICLE);
+  });
+
+  it("ignores microdata that only describes the author or site", async () => {
+    const snapshot = makeSnapshot(ARTICLE, {
+      documentTitle: "How X works",
+      microdata: [
+        {
+          types: ["https://schema.org/Person"],
+          name: "Jane Doe",
+          description: "Jane writes about systems.",
+          url: "https://blog.example.com/authors/jane",
+        },
+        { types: ["https://schema.org/WPHeader"], name: "Header" },
+      ],
+    });
+
+    expect(await genericExtractor.extract(makeContext(snapshot).context)).toMatchObject({
+      title: "How X works",
+      url: ARTICLE,
+      description: null,
+    });
+  });
+
+  it("prefers JSON-LD over microdata", async () => {
+    const snapshot = makeSnapshot(ARTICLE, {
+      documentTitle: "Document title",
+      jsonLd: [{ types: ["Article"], headline: "JSON-LD headline" }],
+      microdata: [{ types: ["https://schema.org/Article"], headline: "Microdata headline" }],
+    });
+
+    const result = await genericExtractor.extract(makeContext(snapshot).context);
+    expect(result.title).toBe("JSON-LD headline");
   });
 });
 

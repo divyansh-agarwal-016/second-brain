@@ -1,9 +1,10 @@
-import { detectSite } from "../page/page-info";
 import {
   cleanText,
   firstText,
   metaText,
   metaValue,
+  selectContentNode,
+  siteOf,
   stripSiteSuffix,
   TITLE_MAX_LENGTH,
 } from "./helpers";
@@ -14,39 +15,38 @@ export const mediumExtractor: Extractor = {
   name: "medium",
 
   matches(url: URL): boolean {
-    return detectSite(url.hostname) === "medium";
+    return siteOf(url) === "medium";
   },
 
   async extract(context: ExtractionContext): Promise<PageMetadata> {
+    const { snapshot } = context;
+    const jsonLd = selectContentNode(snapshot.jsonLd);
+    const microdata = selectContentNode(snapshot.microdata);
+
     const title =
       firstText(
-        metaValue(context.snapshot, "og:title"),
-        metaValue(context.snapshot, "twitter:title"),
-        context.snapshot.jsonLd.headline,
-        context.snapshot.jsonLd.name,
-        stripSiteSuffix(context.snapshot.documentTitle, ["Medium"]),
+        metaValue(snapshot, "og:title"),
+        metaValue(snapshot, "twitter:title"),
+        jsonLd?.headline,
+        jsonLd?.name,
+        stripSiteSuffix(snapshot.documentTitle, ["Medium"]),
         context.tabTitle,
       ) ?? "Medium article";
 
     const description =
-      metaText(
-        context.snapshot,
-        "og:description",
-        "description",
-        "twitter:description",
-      ) ??
-      cleanText(context.snapshot.jsonLd.description) ??
-      cleanText(context.snapshot.microdata.description);
+      metaText(snapshot, "og:description", "description", "twitter:description") ??
+      cleanText(jsonLd?.description) ??
+      cleanText(microdata?.description);
 
     const publication =
-      metaText(context.snapshot, "og:site_name", "application-name") ??
-      cleanText(context.snapshot.jsonLd.publisher) ??
+      metaText(snapshot, "og:site_name", "application-name") ??
+      cleanText(jsonLd?.publisher) ??
       "Medium";
 
     const thumbnailUrl =
       resolveHttpUrl(
         metaValue(
-          context.snapshot,
+          snapshot,
           "og:image",
           "og:image:url",
           "og:image:secure_url",
@@ -55,14 +55,14 @@ export const mediumExtractor: Extractor = {
         ),
         context.activeUrl,
       ) ??
-      resolveHttpUrl(context.snapshot.jsonLd.image, context.activeUrl) ??
-      resolveHttpUrl(context.snapshot.microdata.image, context.activeUrl);
+      resolveHttpUrl(jsonLd?.image, context.activeUrl) ??
+      resolveHttpUrl(microdata?.image, context.activeUrl);
 
     return {
       title: cleanText(title, TITLE_MAX_LENGTH) ?? "Medium article",
       url: chooseCanonicalUrl(
         context.activeUrl,
-        context.snapshot.canonicalUrl ?? context.snapshot.jsonLd.url,
+        snapshot.canonicalUrl ?? jsonLd?.url,
       ),
       type: "Blog",
       description,

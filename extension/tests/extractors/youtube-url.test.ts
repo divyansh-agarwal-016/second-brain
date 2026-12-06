@@ -71,6 +71,19 @@ describe("parseYouTubeUrl: youtu.be", () => {
     expect(parse("https://youtu.be/").kind).not.toBe("video");
     expect(parse("https://youtu.be/not-an-id").kind).not.toBe("video");
   });
+
+  it("returns no ids at all for an invalid youtu.be link", () => {
+    expect(parse("https://youtu.be/")).toEqual({
+      kind: "other",
+      videoId: null,
+      playlistId: null,
+    });
+    expect(parse("https://youtu.be/?list=PLcourse123")).toEqual({
+      kind: "other",
+      videoId: null,
+      playlistId: null,
+    });
+  });
 });
 
 describe("parseYouTubeUrl: Shorts", () => {

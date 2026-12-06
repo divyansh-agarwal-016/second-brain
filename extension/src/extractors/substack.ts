@@ -1,9 +1,10 @@
-import { detectSite } from "../page/page-info";
 import {
   cleanText,
   firstText,
   metaText,
   metaValue,
+  selectContentNode,
+  siteOf,
   stripSiteSuffix,
   TITLE_MAX_LENGTH,
 } from "./helpers";
@@ -33,7 +34,7 @@ export const substackExtractor: Extractor = {
   name: "substack",
 
   matches(url: URL): boolean {
-    return detectSite(url.hostname) === "substack";
+    return siteOf(url) === "substack";
   },
 
   async extract(context: ExtractionContext): Promise<PageMetadata> {
@@ -44,9 +45,12 @@ export const substackExtractor: Extractor = {
       // Fall back to metadata-only publication detection.
     }
 
+    const jsonLd = selectContentNode(context.snapshot.jsonLd);
+    const microdata = selectContentNode(context.snapshot.microdata);
+
     const publication =
       metaText(context.snapshot, "og:site_name", "application-name") ??
-      cleanText(context.snapshot.jsonLd.publisher) ??
+      cleanText(jsonLd?.publisher) ??
       substackPublication(hostname) ??
       "Substack";
 
@@ -54,8 +58,8 @@ export const substackExtractor: Extractor = {
       firstText(
         metaValue(context.snapshot, "og:title"),
         metaValue(context.snapshot, "twitter:title"),
-        context.snapshot.jsonLd.headline,
-        context.snapshot.jsonLd.name,
+        jsonLd?.headline,
+        jsonLd?.name,
         stripSiteSuffix(context.snapshot.documentTitle, [
           "Substack",
           publication,
@@ -70,8 +74,8 @@ export const substackExtractor: Extractor = {
         "description",
         "twitter:description",
       ) ??
-      cleanText(context.snapshot.jsonLd.description) ??
-      cleanText(context.snapshot.microdata.description);
+      cleanText(jsonLd?.description) ??
+      cleanText(microdata?.description);
 
     const thumbnailUrl =
       resolveHttpUrl(
@@ -85,14 +89,14 @@ export const substackExtractor: Extractor = {
         ),
         context.activeUrl,
       ) ??
-      resolveHttpUrl(context.snapshot.jsonLd.image, context.activeUrl) ??
-      resolveHttpUrl(context.snapshot.microdata.image, context.activeUrl);
+      resolveHttpUrl(jsonLd?.image, context.activeUrl) ??
+      resolveHttpUrl(microdata?.image, context.activeUrl);
 
     return {
       title: cleanText(title, TITLE_MAX_LENGTH) ?? "Substack article",
       url: chooseCanonicalUrl(
         context.activeUrl,
-        context.snapshot.canonicalUrl ?? context.snapshot.jsonLd.url,
+        context.snapshot.canonicalUrl ?? jsonLd?.url,
       ),
       type: "Blog",
       description,

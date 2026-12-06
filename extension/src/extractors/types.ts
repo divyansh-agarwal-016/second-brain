@@ -6,7 +6,14 @@ import type { YouTubeOEmbedMetadata } from "@sbc/shared";
  */
 export type SuggestedType = "Video" | "Course" | "Blog" | "Podcast";
 
-export interface JsonLdSummary {
+/**
+ * One schema.org entity found on the page, from either a JSON-LD node or a
+ * microdata `itemscope`. Nodes are kept separate so extractors can choose the
+ * node that describes the content (an Article, say) rather than the site's
+ * WebSite, Organization or author Person node.
+ */
+export interface StructuredNode {
+  /** Raw schema.org type names or IRIs, e.g. "BlogPosting" or "https://schema.org/Person". */
   types: string[];
   headline: string | null;
   name: string | null;
@@ -14,13 +21,6 @@ export interface JsonLdSummary {
   image: string | null;
   url: string | null;
   publisher: string | null;
-}
-
-export interface MicrodataSummary {
-  headline: string | null;
-  description: string | null;
-  image: string | null;
-  url: string | null;
 }
 
 export interface YouTubeSnapshot {
@@ -40,8 +40,10 @@ export interface PageSnapshot {
   documentTitle: string;
   meta: Record<string, string>;
   canonicalUrl: string | null;
-  jsonLd: JsonLdSummary;
-  microdata: MicrodataSummary;
+  /** JSON-LD nodes in document order, including flattened `@graph` entries. */
+  jsonLd: StructuredNode[];
+  /** Microdata items (`[itemscope][itemtype]`) in document order. */
+  microdata: StructuredNode[];
   youtube: YouTubeSnapshot;
 }
 

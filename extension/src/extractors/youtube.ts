@@ -1,11 +1,11 @@
-import { detectSite } from "../page/page-info";
 import {
   cleanText,
   firstText,
   jsonLdTypes,
   metaText,
   metaValue,
-  sameTitle,
+  selectContentNode,
+  siteOf,
   stripSiteSuffix,
   TITLE_MAX_LENGTH,
 } from "./helpers";
@@ -25,16 +25,55 @@ import { normalizePageUrl, resolveHttpUrl } from "./url";
 
 const TITLE_SUFFIXES = ["YouTube Music", "YouTube"];
 
+/**
+ * Signed-in YouTube prefixes document.title with an unread-notification
+ * count, e.g. "(3) " or "(9+) ". Capped at two digits so a title that really
+ * starts with a year, such as "(2024) Review", is left alone.
+ */
+const NOTIFICATION_COUNT = /^\(\d{1,2}\+?\)\s+/;
+
+export const STALE_WARNING =
+  "YouTube's page details may be out of date after in-page navigation. Reopen the popup to refresh, and check the title before saving.";
+
+interface PageTitle {
+  /** Title with the " - YouTube" suffix removed. */
+  raw: string | null;
+  /** `raw` with a leading notification count also removed. */
+  clean: string | null;
+}
+
+function youtubeTitle(value: string | null | undefined): PageTitle {
+  const raw = stripSiteSuffix(value ?? null, TITLE_SUFFIXES);
+  const clean = raw ? raw.replace(NOTIFICATION_COUNT, "").trim() || raw : null;
+  return { raw, clean };
+}
+
+function matchesAny(
+  title: string,
+  candidates: ReadonlyArray<string | null>,
+): boolean {
+  const wanted = title.toLowerCase();
+  return candidates.some(
+    (candidate) => candidate !== null && candidate.toLowerCase() === wanted,
+  );
+}
+
+/**
+ * Podcast needs clear evidence: the podcasts URL, a podcast element in the
+ * live page, or (only when the page head is current) podcast structured data
+ * or og:type. A title that merely contains "podcast" is not evidence.
+ */
 function isExplicitPodcast(
   snapshot: PageSnapshot,
   info: YouTubeUrlInfo,
+  headIsCurrent: boolean,
 ): boolean {
-  if (info.kind === "podcast") {
+  if (info.kind === "podcast" || snapshot.youtube.hasPodcastMarker) {
     return true;
   }
 
-  if (snapshot.youtube.hasPodcastMarker) {
-    return true;
+  if (!headIsCurrent) {
+    return false;
   }
 
   if (jsonLdTypes(snapshot).some((type) => type.includes("podcast"))) {
@@ -45,22 +84,9 @@ function isExplicitPodcast(
   return ogType.includes("podcast");
 }
 
-function hasWeakPodcastHint(
-  title: string | null,
-  description: string | null,
-  documentTitle: string,
-): boolean {
-  return [title, description, documentTitle]
-    .filter((value): value is string => Boolean(value))
-    .join(" ")
-    .toLowerCase()
-    .includes("podcast");
-}
-
 function classifyType(
   info: YouTubeUrlInfo,
   explicitPodcast: boolean,
-  weakPodcastHint: boolean,
 ): SuggestedType | null {
   if (explicitPodcast) {
     return "Podcast";
@@ -71,9 +97,7 @@ function classifyType(
   }
 
   if (info.kind === "playlist") {
-    // A playlist whose title says "podcast" but that carries no explicit
-    // podcast marker is ambiguous. Do not force Course or Podcast.
-    return weakPodcastHint ? null : "Course";
+    return "Course";
   }
 
   return null;
@@ -94,16 +118,21 @@ function parseCanonical(snapshot: PageSnapshot): YouTubeUrlInfo | null {
 function thumbnailFor(
   snapshot: PageSnapshot,
   info: YouTubeUrlInfo,
-  context: ExtractionContext,
+  activeUrl: string,
+  headIsCurrent: boolean,
 ): string | null {
   if (info.videoId) {
     return youtubeThumbnailUrl(info.videoId);
   }
 
+  const live = resolveHttpUrl(snapshot.youtube.playlistThumbnailUrl, activeUrl);
+  if (live || !headIsCurrent) {
+    return live;
+  }
+
   return (
-    resolveHttpUrl(snapshot.youtube.playlistThumbnailUrl, context.activeUrl) ??
-    resolveHttpUrl(metaValue(snapshot, "og:image", "twitter:image"), context.activeUrl) ??
-    resolveHttpUrl(snapshot.jsonLd.image, context.activeUrl)
+    resolveHttpUrl(metaValue(snapshot, "og:image", "twitter:image"), activeUrl) ??
+    resolveHttpUrl(selectContentNode(snapshot.jsonLd)?.image, activeUrl)
   );
 }
 
@@ -111,10 +140,11 @@ export const youtubeExtractor: Extractor = {
   name: "youtube",
 
   matches(url: URL): boolean {
-    return detectSite(url.hostname) === "youtube";
+    return siteOf(url) === "youtube";
   },
 
   async extract(context: ExtractionContext): Promise<PageMetadata> {
+    const { snapshot } = context;
     const activeUrl = normalizePageUrl(context.activeUrl);
     let info: YouTubeUrlInfo = {
       kind: "other",
@@ -128,62 +158,72 @@ export const youtubeExtractor: Extractor = {
       // Fall through with the generic YouTube result below.
     }
 
-    const canonical = parseCanonical(context.snapshot);
-    const staleVideo = Boolean(
-      info.videoId &&
-        canonical?.videoId &&
-        info.videoId !== canonical.videoId,
-    );
-    const stalePlaylist = Boolean(
-      !info.videoId &&
-        info.playlistId &&
-        canonical?.playlistId &&
-        info.playlistId !== canonical.playlistId,
-    );
-    const stale = staleVideo || stalePlaylist;
-
-    const liveTitle = cleanText(
-      context.snapshot.youtube.liveTitle,
-      TITLE_MAX_LENGTH,
-    );
-    const ogTitle = stripSiteSuffix(
-      metaValue(context.snapshot, "og:title"),
-      TITLE_SUFFIXES,
-    );
-    const documentTitle = stripSiteSuffix(
-      context.snapshot.documentTitle,
-      TITLE_SUFFIXES,
-    );
-    const tabTitle = stripSiteSuffix(context.tabTitle, TITLE_SUFFIXES);
-    let title = firstText(liveTitle, ogTitle, documentTitle, tabTitle);
-
-    const titleConflict = Boolean(
-      liveTitle && ogTitle && !sameTitle(liveTitle, ogTitle),
-    );
-    const needsOEmbed = Boolean(
-      info.videoId && (stale || !title || titleConflict),
+    // The active URL is the source of truth. YouTube is a single-page app: on
+    // in-page navigation it updates the URL, document.title and the visible
+    // heading, but the <head> meta tags, canonical link and JSON-LD can keep
+    // describing the previous item.
+    const canonical = parseCanonical(snapshot);
+    const staleCanonical = Boolean(
+      (info.videoId && canonical?.videoId && info.videoId !== canonical.videoId) ||
+        (!info.videoId &&
+          info.playlistId &&
+          canonical?.playlistId &&
+          info.playlistId !== canonical.playlistId),
     );
 
-    let warning: string | null = null;
-    let thumbnailUrl = thumbnailFor(context.snapshot, info, context);
+    const liveTitle = cleanText(snapshot.youtube.liveTitle, TITLE_MAX_LENGTH);
+    const ogTitle = stripSiteSuffix(metaValue(snapshot, "og:title"), TITLE_SUFFIXES);
+    const documentTitle = youtubeTitle(snapshot.documentTitle);
+    const tabTitle = youtubeTitle(context.tabTitle);
+    // document.title, or the tab's title when no snapshot could be collected.
+    const pageTitle = documentTitle.clean ? documentTitle : tabTitle;
+
+    // The visible heading and document.title should name the same item.
+    const liveConflict = Boolean(
+      liveTitle &&
+        pageTitle.clean &&
+        !matchesAny(liveTitle, [pageTitle.raw, pageTitle.clean]),
+    );
+    // og:title should name whatever the page currently shows.
+    const ogConflict = Boolean(
+      ogTitle &&
+        (liveTitle || pageTitle.clean) &&
+        !matchesAny(ogTitle, [liveTitle, pageTitle.raw, pageTitle.clean]),
+    );
+
+    const headIsCurrent = !staleCanonical && !ogConflict;
+    const consistent = headIsCurrent && !liveConflict;
+
+    // When sources disagree, prefer document.title: it is a single value that
+    // tracks navigation, while heading selectors can match a hidden element
+    // left over from a previous page.
+    let title = consistent
+      ? firstText(liveTitle, ogTitle, documentTitle.clean, tabTitle.clean)
+      : firstText(pageTitle.clean, liveTitle);
+
+    let thumbnailUrl = thumbnailFor(snapshot, info, context.activeUrl, headIsCurrent);
     let publication =
-      cleanText(context.snapshot.youtube.channelName, TITLE_MAX_LENGTH) ??
-      metaText(context.snapshot, "og:site_name") ??
+      cleanText(snapshot.youtube.channelName, TITLE_MAX_LENGTH) ??
+      metaText(snapshot, "og:site_name") ??
       "YouTube";
 
-    if (needsOEmbed && info.videoId) {
+    let confirmedByOEmbed = false;
+    if (info.videoId && (!consistent || !title)) {
       const videoUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(info.videoId)}`;
       const oEmbed = await context.fetchYouTubeOEmbed(videoUrl);
 
       if (oEmbed) {
+        confirmedByOEmbed = true;
         title = cleanText(oEmbed.title, TITLE_MAX_LENGTH) ?? title;
         thumbnailUrl = oEmbed.thumbnailUrl ?? thumbnailUrl;
         publication = oEmbed.authorName ?? publication;
-      } else if (stale) {
-        warning =
-          "YouTube may have changed since the page metadata was updated. Reopen the popup to refresh.";
       }
     }
+
+    const warning =
+      !consistent && !confirmedByOEmbed && (info.videoId || info.playlistId)
+        ? STALE_WARNING
+        : null;
 
     if (!title) {
       title =
@@ -194,24 +234,17 @@ export const youtubeExtractor: Extractor = {
             : "YouTube";
     }
 
-    const description = metaText(
-      context.snapshot,
-      "og:description",
-      "description",
-      "twitter:description",
-    ) ?? cleanText(context.snapshot.jsonLd.description);
-
-    const explicitPodcast = isExplicitPodcast(context.snapshot, info);
-    const weakPodcastHint = hasWeakPodcastHint(
-      title,
-      description,
-      context.snapshot.documentTitle,
-    );
+    // Descriptions only come from the head and JSON-LD, so they are dropped
+    // whenever the page might be showing a different item. oEmbed has none.
+    const description = consistent
+      ? (metaText(snapshot, "og:description", "description", "twitter:description") ??
+        cleanText(selectContentNode(snapshot.jsonLd)?.description))
+      : null;
 
     return {
       title,
-      url: activeUrl || normalizePageUrl(context.snapshot.url),
-      type: classifyType(info, explicitPodcast, weakPodcastHint),
+      url: activeUrl || normalizePageUrl(snapshot.url),
+      type: classifyType(info, isExplicitPodcast(snapshot, info, headIsCurrent)),
       description,
       thumbnailUrl,
       publication,

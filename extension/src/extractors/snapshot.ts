@@ -1,30 +1,4 @@
-import type {
-  JsonLdSummary,
-  MicrodataSummary,
-  PageSnapshot,
-  YouTubeSnapshot,
-} from "./types";
-
-export function emptyJsonLd(): JsonLdSummary {
-  return {
-    types: [],
-    headline: null,
-    name: null,
-    description: null,
-    image: null,
-    url: null,
-    publisher: null,
-  };
-}
-
-export function emptyMicrodata(): MicrodataSummary {
-  return {
-    headline: null,
-    description: null,
-    image: null,
-    url: null,
-  };
-}
+import type { PageSnapshot, YouTubeSnapshot } from "./types";
 
 export function emptyYouTube(): YouTubeSnapshot {
   return {
@@ -48,8 +22,8 @@ export function createFallbackSnapshot(
     documentTitle: title,
     meta: {},
     canonicalUrl: null,
-    jsonLd: emptyJsonLd(),
-    microdata: emptyMicrodata(),
+    jsonLd: [],
+    microdata: [],
     youtube: emptyYouTube(),
   };
 }

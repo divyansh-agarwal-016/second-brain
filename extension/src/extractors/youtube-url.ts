@@ -48,8 +48,11 @@ export function parseYouTubeUrl(url: URL): YouTubeUrlInfo {
   }
 
   if (hostname === "youtu.be") {
+    // youtu.be only ever links to a video. Without a valid id it is not one.
     const id = validVideoId(path.split("/").filter(Boolean)[0]);
-    return { kind: "video", videoId: id, playlistId };
+    return id
+      ? { kind: "video", videoId: id, playlistId }
+      : { kind: "other", videoId: null, playlistId: null };
   }
 
   if (path.replace(/\/+$/, "") === "/watch") {

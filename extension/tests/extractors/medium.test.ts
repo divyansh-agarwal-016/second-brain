@@ -17,12 +17,14 @@ function articlePage() {
       "og:site_name": "Medium",
       "og:type": "article",
     },
-    jsonLd: {
-      types: ["NewsArticle"],
-      headline: "Understanding Event Loops",
-      url: ARTICLE,
-      publisher: "Medium",
-    },
+    jsonLd: [
+      {
+        types: ["NewsArticle"],
+        headline: "Understanding Event Loops",
+        url: ARTICLE,
+        publisher: "Medium",
+      },
+    ],
   });
 }
 
@@ -71,7 +73,9 @@ describe("medium extractor", () => {
   it("ignores a canonical URL on a different site", async () => {
     const snapshot = articlePage();
     snapshot.canonicalUrl = "https://elsewhere.example/understanding-event-loops";
-    snapshot.jsonLd.url = null;
+    for (const structured of snapshot.jsonLd) {
+      structured.url = null;
+    }
 
     const result = await mediumExtractor.extract(makeContext(snapshot).context);
 
@@ -97,11 +101,14 @@ describe("medium extractor", () => {
   it("falls back to JSON-LD headline, description and image", async () => {
     const snapshot = makeSnapshot(ARTICLE, {
       documentTitle: "Ignored | Medium",
-      jsonLd: {
-        headline: "Headline from JSON-LD",
-        description: "Description from JSON-LD.",
-        image: "https://miro.medium.com/jsonld.png",
-      },
+      jsonLd: [
+        {
+          types: ["NewsArticle"],
+          headline: "Headline from JSON-LD",
+          description: "Description from JSON-LD.",
+          image: "https://miro.medium.com/jsonld.png",
+        },
+      ],
     });
 
     const result = await mediumExtractor.extract(makeContext(snapshot).context);
