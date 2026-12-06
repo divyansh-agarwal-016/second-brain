@@ -1,15 +1,18 @@
 import { browser } from "../compat/browser";
 import {
   requestActivePage,
+  requestNotionSchema,
   requestPageMetadata,
+  requestSavePage,
   requestStatus,
 } from "../compat/messaging";
 import type {
   ActivePageResponse,
+  NotionSchemaResult,
   PageMetadataResponse,
   StatusResponse,
 } from "../messages";
-import { SUGGESTED_TYPES, type PageMetadata } from "../extractors/types";
+import type { PageMetadata } from "../extractors/types";
 import type { PageSite } from "../page/page-info";
 import { toErrorMessage } from "../utils/errors";
 import {
@@ -17,6 +20,20 @@ import {
   validateReview,
   type ReviewField,
 } from "./review-form";
+import {
+  buildSaveRequest,
+  CHOICE_FIELDS,
+  choiceOptionsFromSchema,
+  createSaveController,
+  defaultChoices,
+  errorHint,
+  mergeChoices,
+  type ChoiceField,
+  type ChoiceOptions,
+  type ChoiceValues,
+  type SaveFormField,
+  type SaveState,
+} from "./save-form";
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -43,6 +60,23 @@ const urlInput = byId<HTMLInputElement>("field-url");
 const urlError = byId<HTMLParagraphElement>("field-url-error");
 const typeSelect = byId<HTMLSelectElement>("field-type");
 const typeHint = byId<HTMLParagraphElement>("field-type-hint");
+const typeError = byId<HTMLParagraphElement>("field-type-error");
+const statusSelect = byId<HTMLSelectElement>("field-status");
+const statusError = byId<HTMLParagraphElement>("field-status-error");
+const categorySelect = byId<HTMLSelectElement>("field-category");
+const categoryError = byId<HTMLParagraphElement>("field-category-error");
+const nextActionSelect = byId<HTMLSelectElement>("field-next-action");
+const nextActionError = byId<HTMLParagraphElement>("field-next-action-error");
+const whySavedInput = byId<HTMLTextAreaElement>("field-why-saved");
+const whySavedError = byId<HTMLParagraphElement>("field-why-saved-error");
+const optionsStatus = byId<HTMLParagraphElement>("options-status");
+const reloadOptionsButton = byId<HTMLButtonElement>("reload-options");
+const saveButton = byId<HTMLButtonElement>("save-button");
+const saveResetButton = byId<HTMLButtonElement>("save-reset");
+const saveResult = byId<HTMLDivElement>("save-result");
+const saveMessage = byId<HTMLParagraphElement>("save-message");
+const saveHint = byId<HTMLParagraphElement>("save-hint");
+const openInNotion = byId<HTMLAnchorElement>("open-in-notion");
 const publicationRow = byId<HTMLDivElement>("detail-publication-row");
 const publicationValue = byId<HTMLElement>("detail-publication");
 const descriptionRow = byId<HTMLDivElement>("detail-description-row");
@@ -133,15 +167,6 @@ const TEXT_FIELDS: Record<TextField, [HTMLInputElement, HTMLElement]> = {
   url: [urlInput, urlError],
 };
 
-function populateTypeOptions(): void {
-  for (const type of SUGGESTED_TYPES) {
-    const option = document.createElement("option");
-    option.value = type;
-    option.textContent = type;
-    typeSelect.append(option);
-  }
-}
-
 function showFieldError(field: TextField, message: string | undefined): void {
   const [input, error] = TEXT_FIELDS[field];
   error.textContent = message ?? "";
@@ -164,19 +189,232 @@ function setDetail(row: HTMLElement, value: HTMLElement, text: string | null): v
   row.hidden = !text;
 }
 
+// --- Notion choices (options come from the live schema via the backend) ---
+
+const CHOICE_ELEMENTS: Record<ChoiceField, [HTMLSelectElement, HTMLElement]> = {
+  type: [typeSelect, typeError],
+  status: [statusSelect, statusError],
+  category: [categorySelect, categoryError],
+  nextAction: [nextActionSelect, nextActionError],
+};
+
+/** The extractor's suggestion for the page in the form. */
+let suggestedType: string | null = null;
+/** Live options, or null while loading or after a failure. */
+let choiceOptions: ChoiceOptions | null = null;
+let lastSchemaResult: NotionSchemaResult | null = null;
+let optionsRequest = 0;
+
+function setPlaceholder(select: HTMLSelectElement, text: string): void {
+  const option = document.createElement("option");
+  option.value = "";
+  option.textContent = text;
+  select.replaceChildren(option);
+  select.disabled = true;
+}
+
+function fillSelect(select: HTMLSelectElement, options: string[], value: string): void {
+  const placeholder = document.createElement("option");
+  placeholder.value = "";
+  placeholder.textContent = "Choose…";
+  select.replaceChildren(
+    placeholder,
+    ...options.map((name) => {
+      const option = document.createElement("option");
+      option.value = name;
+      option.textContent = name;
+      return option;
+    }),
+  );
+  select.value = value;
+  select.disabled = false;
+}
+
+function readChoices(): ChoiceValues {
+  return {
+    type: typeSelect.value,
+    status: statusSelect.value,
+    category: categorySelect.value,
+    nextAction: nextActionSelect.value,
+  };
+}
+
+function updateTypeHint(): void {
+  if (!choiceOptions) {
+    typeHint.textContent = "";
+  } else if (suggestedType && choiceOptions.type.includes(suggestedType)) {
+    typeHint.textContent = `Suggested from the page: ${suggestedType}.`;
+  } else if (suggestedType) {
+    typeHint.textContent = `The page looks like a ${suggestedType}, which is not a Type in Notion. Choose one.`;
+  } else {
+    typeHint.textContent = "No type was detected. Choose one.";
+  }
+}
+
 /**
- * Fills the review form from extracted metadata. Edits stay in the popup
- * only; nothing is saved or remembered in this phase.
+ * Shows the options. `kept` holds the user's choices to preserve where still
+ * valid (when reloading options); with null the defaults apply (a new form).
  */
+function renderChoices(kept: ChoiceValues | null): void {
+  for (const { field } of CHOICE_FIELDS) {
+    showChoiceError(field, undefined);
+  }
+
+  const result = lastSchemaResult;
+  if (!result) {
+    choiceOptions = null;
+    for (const [select] of Object.values(CHOICE_ELEMENTS)) setPlaceholder(select, "Loading…");
+    optionsStatus.textContent = "Loading options from Notion…";
+    optionsStatus.dataset.state = "loading";
+    reloadOptionsButton.hidden = true;
+  } else {
+    const options = result.ok ? choiceOptionsFromSchema(result.schema) : null;
+
+    if (options?.ok) {
+      const defaults = defaultChoices(options.options, suggestedType);
+      const values = kept ? mergeChoices(kept, options.options, defaults) : defaults;
+      choiceOptions = options.options;
+      for (const { field } of CHOICE_FIELDS) {
+        fillSelect(CHOICE_ELEMENTS[field][0], options.options[field], values[field]);
+      }
+      optionsStatus.textContent = "";
+      delete optionsStatus.dataset.state;
+      reloadOptionsButton.hidden = true;
+    } else {
+      choiceOptions = null;
+      for (const [select] of Object.values(CHOICE_ELEMENTS)) setPlaceholder(select, "Unavailable");
+      const message = !result.ok
+        ? [result.error.message, errorHint(result.error.code)].filter(Boolean).join(" ")
+        : options && !options.ok
+          ? `The Content Library cannot be used for saving: ${options.problems.join(" ")}`
+          : "";
+      optionsStatus.textContent = `Could not load the Notion options. ${message}`;
+      optionsStatus.dataset.state = "error";
+      reloadOptionsButton.hidden = false;
+    }
+  }
+
+  updateTypeHint();
+  updateSaveButton();
+}
+
+async function loadOptions(keepChoices: boolean): Promise<void> {
+  const request = ++optionsRequest;
+  // Read the user's choices before the dropdowns are cleared for loading.
+  const kept = keepChoices && choiceOptions ? readChoices() : null;
+  lastSchemaResult = null;
+  renderChoices(null);
+
+  const result = await requestNotionSchema();
+  if (request !== optionsRequest) {
+    return; // A newer load started.
+  }
+  lastSchemaResult = result;
+  renderChoices(kept);
+}
+
+function showChoiceError(field: ChoiceField, message: string | undefined): void {
+  const [select, error] = CHOICE_ELEMENTS[field];
+  error.textContent = message ?? "";
+  error.hidden = !message;
+  select.setAttribute("aria-invalid", message ? "true" : "false");
+}
+
+function showFormErrors(errors: Partial<Record<SaveFormField, string>>): void {
+  showFieldError("title", errors.title);
+  showFieldError("url", errors.url);
+  for (const { field } of CHOICE_FIELDS) showChoiceError(field, errors[field]);
+  whySavedError.textContent = errors.whySaved ?? "";
+  whySavedError.hidden = !errors.whySaved;
+
+  const firstInvalid = reviewForm.querySelector<HTMLElement>('[aria-invalid="true"]');
+  firstInvalid?.focus();
+}
+
+// --- Saving ---
+
+const saveController = createSaveController(requestSavePage, renderSaveState);
+
+function updateSaveButton(): void {
+  const state = saveController.state;
+  saveButton.disabled = reviewForm.hidden || !choiceOptions || !saveController.canSubmit();
+  saveButton.textContent =
+    state.kind === "saving" ? "Saving…" : state.kind === "saved" ? "Saved" : "Save to Notion";
+}
+
+function setFormLocked(locked: boolean): void {
+  for (const element of [titleInput, urlInput, whySavedInput]) element.readOnly = locked;
+  for (const [select] of Object.values(CHOICE_ELEMENTS)) {
+    select.disabled = locked || !choiceOptions;
+  }
+  reloadOptionsButton.disabled = locked;
+  retryButton.disabled = locked;
+}
+
+function renderSaveState(state: SaveState): void {
+  setFormLocked(state.kind === "saving");
+  saveResetButton.hidden = !(state.kind === "saved" || state.kind === "uncertain");
+  openInNotion.hidden = true;
+  openInNotion.removeAttribute("href");
+  saveHint.hidden = true;
+  saveHint.textContent = "";
+
+  switch (state.kind) {
+    case "idle":
+      saveResult.hidden = true;
+      saveMessage.textContent = "";
+      break;
+    case "saving":
+      saveResult.hidden = false;
+      saveResult.dataset.state = "saving";
+      saveMessage.textContent = "Saving to Notion…";
+      break;
+    case "saved":
+      saveResult.hidden = false;
+      saveResult.dataset.state = "saved";
+      saveMessage.textContent = "Saved to your Content Library.";
+      if (state.pageUrl) {
+        openInNotion.href = state.pageUrl;
+        openInNotion.hidden = false;
+      } else {
+        saveHint.textContent = "The page was created, but its Notion link could not be shown.";
+        saveHint.hidden = false;
+      }
+      break;
+    case "error": {
+      saveResult.hidden = false;
+      saveResult.dataset.state = "error";
+      saveMessage.textContent = `Not saved. ${state.message}`;
+      const hint = errorHint(state.code);
+      if (hint) {
+        saveHint.textContent = hint;
+        saveHint.hidden = false;
+      }
+      if (state.code === "UNKNOWN_OPTION") reloadOptionsButton.hidden = false;
+      break;
+    }
+    case "uncertain":
+      saveResult.hidden = false;
+      saveResult.dataset.state = "uncertain";
+      saveMessage.textContent = state.message;
+      saveHint.textContent =
+        "Saving is paused so the page is not added twice. After checking Notion, choose Enable saving again if it is missing.";
+      saveHint.hidden = false;
+      break;
+  }
+
+  updateSaveButton();
+}
+
+/** Fills the review form from extracted metadata. */
 function showReviewForm(metadata: PageMetadata): void {
   const values = reviewValuesFromMetadata(metadata);
 
   titleInput.value = values.title;
   urlInput.value = values.url;
-  typeSelect.value = values.type ?? "";
-  typeHint.textContent = values.type
-    ? `Suggested from the page: ${values.type}.`
-    : "No type was detected. Choose one if you know it.";
+  whySavedInput.value = "";
+  whySavedError.hidden = true;
+  suggestedType = values.type;
   showFieldError("title", undefined);
   showFieldError("url", undefined);
 
@@ -187,10 +425,13 @@ function showReviewForm(metadata: PageMetadata): void {
   pageTitle.hidden = true;
   pageUrl.hidden = true;
   reviewForm.hidden = false;
+  renderChoices(null);
 }
 
 function hideMetadata(): void {
   reviewForm.hidden = true;
+  suggestedType = null;
+  updateSaveButton();
   pageTitle.hidden = false;
   pageUrl.hidden = false;
   pageExtracting.hidden = true;
@@ -310,6 +551,7 @@ async function refresh(): Promise<void> {
   siteBadge.hidden = true;
   pageNote.hidden = true;
   hideMetadata();
+  saveController.reset();
 
   retryButton.disabled = true;
 
@@ -327,8 +569,9 @@ async function refresh(): Promise<void> {
         renderMetadata(pageResponse, metadataResponse),
     );
     const statusTask = requestStatus().then(render);
+    const optionsTask = loadOptions(false);
 
-    await Promise.all([pageTask, metadataTask, statusTask]);
+    await Promise.all([pageTask, metadataTask, statusTask, optionsTask]);
   } catch (error) {
     const message = toErrorMessage(error);
     render({ ok: false, error: `Could not refresh the popup: ${message}` });
@@ -355,10 +598,48 @@ async function requestHostAccess(pattern: string): Promise<void> {
   }
 }
 
-// The form has no submit action yet. Without this, pressing Enter in a field
-// would submit the form and reload the popup, discarding the user's edits.
+// Save to Notion. The form is never submitted natively (that would reload
+// the popup); the controller ignores clicks while saving or after a save.
 reviewForm.addEventListener("submit", (event) => {
   event.preventDefault();
+
+  if (!choiceOptions || !saveController.canSubmit()) {
+    return;
+  }
+
+  const built = buildSaveRequest(
+    {
+      title: titleInput.value,
+      url: urlInput.value,
+      whySaved: whySavedInput.value,
+      choices: readChoices(),
+    },
+    choiceOptions,
+  );
+
+  if (!built.ok) {
+    showFormErrors(built.errors);
+    return;
+  }
+
+  showFormErrors({});
+  void saveController.submit(built.request);
+});
+
+for (const { field } of CHOICE_FIELDS) {
+  CHOICE_ELEMENTS[field][0].addEventListener("change", () => showChoiceError(field, undefined));
+}
+
+whySavedInput.addEventListener("input", () => {
+  whySavedError.hidden = true;
+});
+
+saveResetButton.addEventListener("click", () => {
+  saveController.reset();
+});
+
+reloadOptionsButton.addEventListener("click", () => {
+  void loadOptions(true);
 });
 
 titleInput.addEventListener("input", () => validateField("title"));
@@ -385,5 +666,4 @@ settingsButton.addEventListener("click", () => {
   void browser.runtime.openOptionsPage();
 });
 
-populateTypeOptions();
 void refresh();

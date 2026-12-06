@@ -3,9 +3,10 @@
 One Chrome/Firefox extension and one Express API for saving pages into an
 existing Notion database called **Content Library**.
 
-**Current status: Phase 3 (metadata extraction) implemented, pending final
-manual checks — see [Phase 3 acceptance](#phase-3-acceptance). Phases 1 and 2
-are complete. Notion saving (Phase 4) has not started.**
+**Current status: Phases 1–3 are complete. Phase 4 (Notion): schema discovery
+and backend page creation are verified against the real database; saving from
+the popup is implemented and awaiting manual browser testing — see
+[Phase 4: saving from the popup](#phase-4-saving-from-the-popup).**
 
 The extension does not write to Notion yet.
 
@@ -391,6 +392,40 @@ and makes no network requests.
 
 ---
 
+## Phase 4: saving from the popup
+
+The popup saves the reviewed page as a new Content Library page. The extension
+only talks to the backend; it never calls Notion and never sees the Notion
+token.
+
+```
+popup → background (GET_NOTION_SCHEMA) → GET /api/notion/schema  → dropdown options
+popup → background (SAVE_PAGE)         → POST /api/pages          → new Notion page
+```
+
+- **Options are live.** Type, Status, Category and Next Action are filled from
+  the schema the backend reads from Notion; nothing is hardcoded. Type starts
+  at the extractor's suggestion and Status at "Later", each only if Notion has
+  that option. Category and Next Action start empty. Rating is never shown or
+  sent. Saving stays disabled until the options have loaded.
+- **States.** Loading options → ready → saving (form locked, button disabled)
+  → saved (message and an **Open in Notion** link, which is shown only for
+  `notion.so`/`notion.site` links) or error (with the backend's explanation and
+  a hint, and saving allowed again).
+- **No duplicate saves by accident.** A completed save cannot be resubmitted
+  until **Enable saving again** is chosen. Clicks while saving are ignored, and
+  the background sends identical concurrent saves to the backend only once.
+- **Unconfirmed saves.** If the backend times out (504), reports that Notion
+  did not confirm the page, or does not answer within 45 seconds, the popup
+  says the outcome could not be confirmed and asks you to check Content
+  Library. It never resends on its own.
+
+The logic lives in `extension/src/popup/save-form.ts` (options, defaults,
+request, save state) and `extension/src/background/notion-api.ts` (backend
+calls and error mapping). Both are unit-tested with the backend mocked.
+
+---
+
 ## Compatibility checklist
 
 This checklist is maintained across phases. A row is checked only for a browser
@@ -407,7 +442,7 @@ that was actually tested. `n/a` means the feature is not implemented yet.
 | Active tab detection | [x] | [x] | Phase 2; title, URL, hostname, site |
 | Metadata extraction | [x] | [x] | Phase 3; manual for YouTube and unsupported pages in both, Medium in Firefox |
 | Editable review form | [ ] | [ ] | Phase 3; not yet tested by hand |
-| Notion save | n/a | n/a | Phase 4 |
+| Notion save | [ ] | [ ] | Phase 4; backend save verified against real Notion, popup save not yet tested by hand |
 | Duplicate detection | n/a | n/a | Phase 5 |
 | Preference persistence | n/a | n/a | Phase 5 |
 

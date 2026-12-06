@@ -1,0 +1,374 @@
+import { describe, expect, it, vi } from "vitest";
+import type { CreatePageRequest } from "@sbc/shared";
+import type { SavePageResult } from "../../src/messages";
+import {
+  buildSaveRequest,
+  choiceOptionsFromSchema,
+  createSaveController,
+  defaultChoices,
+  errorHint,
+  mergeChoices,
+  safeNotionUrl,
+  type ChoiceOptions,
+  type SaveState,
+} from "../../src/popup/save-form";
+import { CONTENT_LIBRARY_OPTIONS, makeNotionSchema, selectProperty } from "../fixtures/notion";
+
+const OPTIONS: ChoiceOptions = {
+  type: CONTENT_LIBRARY_OPTIONS.Type,
+  status: CONTENT_LIBRARY_OPTIONS.Status,
+  category: CONTENT_LIBRARY_OPTIONS.Category,
+  nextAction: CONTENT_LIBRARY_OPTIONS["Next Action"],
+};
+
+const PAGE_URL = "https://www.notion.so/Test-11111111222243338444555555555555";
+
+const validInput = {
+  title: "How X works",
+  url: "https://example.com/x",
+  whySaved: "Useful background.",
+  choices: { type: "Blog", status: "Later", category: "Tech", nextAction: "Read & Summarize" },
+};
+
+describe("choiceOptionsFromSchema", () => {
+  it("reads every dropdown's options from the live schema, in Notion's order", () => {
+    expect(choiceOptionsFromSchema(makeNotionSchema())).toEqual({ ok: true, options: OPTIONS });
+  });
+
+  it("uses whatever options Notion returns, not a fixed list", () => {
+    const result = choiceOptionsFromSchema(
+      makeNotionSchema({ Category: selectProperty("Category", ["Science", "Life"]) }),
+    );
+
+    expect(result).toMatchObject({ ok: true, options: { category: ["Science", "Life"] } });
+  });
+
+  it("never offers Rating", () => {
+    const result = choiceOptionsFromSchema(makeNotionSchema());
+
+    expect(Object.keys(result.ok ? result.options : {})).toEqual(["type", "status", "category", "nextAction"]);
+  });
+
+  it("accepts Notion status and multi-select properties", () => {
+    const result = choiceOptionsFromSchema(
+      makeNotionSchema({
+        Status: { ...selectProperty("Status", ["Later"]), type: "status" },
+        Category: { ...selectProperty("Category", ["Tech"]), type: "multi_select" },
+      }),
+    );
+
+    expect(result).toMatchObject({ ok: true, options: { status: ["Later"], category: ["Tech"] } });
+  });
+
+  it("explains missing, non-choice and empty properties", () => {
+    const result = choiceOptionsFromSchema(
+      makeNotionSchema({
+        Category: null,
+        "Next Action": { id: "n", name: "Next Action", type: "rich_text" },
+        Status: selectProperty("Status", []),
+      }),
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      problems: [
+        '"Status" has no options in Notion.',
+        'The Content Library has no "Category" property.',
+        '"Next Action" is a rich_text property, not a choice.',
+      ],
+    });
+  });
+});
+
+describe("defaultChoices", () => {
+  it("selects the suggested type and Later when Notion has them", () => {
+    expect(defaultChoices(OPTIONS, "Video")).toEqual({
+      type: "Video",
+      status: "Later",
+      category: "",
+      nextAction: "",
+    });
+  });
+
+  it("leaves Type empty when the suggestion is not a live option", () => {
+    expect(defaultChoices({ ...OPTIONS, type: ["Paper", "Book"] }, "Video").type).toBe("");
+    expect(defaultChoices(OPTIONS, null).type).toBe("");
+  });
+
+  it("does not substitute another Status when Later is missing", () => {
+    expect(defaultChoices({ ...OPTIONS, status: ["Current", "Done"] }, "Blog").status).toBe("");
+  });
+
+  it("never preselects Category or Next Action", () => {
+    const defaults = defaultChoices({ ...OPTIONS, category: ["Only"], nextAction: ["Only"] }, "Blog");
+
+    expect(defaults.category).toBe("");
+    expect(defaults.nextAction).toBe("");
+  });
+});
+
+describe("mergeChoices", () => {
+  it("keeps still-valid choices and falls back to defaults for the rest", () => {
+    const defaults = defaultChoices(OPTIONS, "Blog");
+
+    expect(
+      mergeChoices(
+        { type: "Paper", status: "Removed", category: "Tech", nextAction: "" },
+        OPTIONS,
+        defaults,
+      ),
+    ).toEqual({ type: "Paper", status: "Later", category: "Tech", nextAction: "" });
+  });
+});
+
+describe("buildSaveRequest", () => {
+  it("builds exactly the shared request payload", () => {
+    expect(buildSaveRequest(validInput, OPTIONS)).toEqual({
+      ok: true,
+      request: {
+        title: "How X works",
+        url: "https://example.com/x",
+        type: "Blog",
+        status: "Later",
+        category: "Tech",
+        nextAction: "Read & Summarize",
+        whySaved: "Useful background.",
+      },
+    });
+  });
+
+  it("trims text and omits a blank Why Saved?", () => {
+    const result = buildSaveRequest(
+      { ...validInput, title: "  How   X works ", url: " https://example.com/x ", whySaved: "   " },
+      OPTIONS,
+    );
+
+    expect(result.ok && result.request).toEqual({
+      title: "How X works",
+      url: "https://example.com/x",
+      type: "Blog",
+      status: "Later",
+      category: "Tech",
+      nextAction: "Read & Summarize",
+    });
+  });
+
+  it("never includes Rating", () => {
+    const result = buildSaveRequest(validInput, OPTIONS);
+
+    expect(result.ok && Object.keys(result.request)).not.toContain("rating");
+  });
+
+  it("requires every choice", () => {
+    const result = buildSaveRequest(
+      { ...validInput, choices: { type: "", status: "", category: "", nextAction: "" } },
+      OPTIONS,
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      errors: {
+        type: "Choose a Type.",
+        status: "Choose a Status.",
+        category: "Choose a Category.",
+        nextAction: "Choose a Next Action.",
+      },
+    });
+  });
+
+  it("rejects a choice that is not a live option", () => {
+    const result = buildSaveRequest(
+      { ...validInput, choices: { ...validInput.choices, category: "Science" } },
+      OPTIONS,
+    );
+
+    expect(result).toEqual({
+      ok: false,
+      errors: { category: '"Science" is not a Category option in Notion.' },
+    });
+  });
+
+  it("checks the edited title and URL", () => {
+    const result = buildSaveRequest({ ...validInput, title: " ", url: "example.com/x" }, OPTIONS);
+
+    expect(result).toEqual({
+      ok: false,
+      errors: { title: "Enter a title.", url: "Enter a complete http:// or https:// URL." },
+    });
+  });
+
+  it("limits Why Saved? to Notion's 2000 characters", () => {
+    expect(buildSaveRequest({ ...validInput, whySaved: "x".repeat(2000) }, OPTIONS).ok).toBe(true);
+    expect(buildSaveRequest({ ...validInput, whySaved: "x".repeat(2001) }, OPTIONS)).toMatchObject({
+      ok: false,
+      errors: { whySaved: "Keep this under 2000 characters." },
+    });
+  });
+});
+
+describe("safeNotionUrl", () => {
+  it.each([PAGE_URL, "https://notion.so/abc", "https://myteam.notion.site/Page-abc"])("accepts %s", (url) => {
+    expect(safeNotionUrl(url)).toBe(new URL(url).href);
+  });
+
+  it.each([
+    "http://www.notion.so/abc",
+    "https://notion.so.evil.example/abc",
+    "https://evilnotion.so/abc",
+    "javascript:alert(1)",
+    "not a url",
+  ])("rejects %s", (url) => {
+    expect(safeNotionUrl(url)).toBeNull();
+  });
+});
+
+describe("errorHint", () => {
+  it("points configuration and token problems to Settings", () => {
+    expect(errorHint("UNAUTHORIZED")).toMatch(/Settings/);
+    expect(errorHint("NOT_CONFIGURED")).toMatch(/Settings/);
+  });
+
+  it("suggests reloading options after an unknown option", () => {
+    expect(errorHint("UNKNOWN_OPTION")).toMatch(/Reload the options/);
+  });
+});
+
+describe("createSaveController", () => {
+  const request: CreatePageRequest = {
+    title: "How X works",
+    url: "https://example.com/x",
+    type: "Blog",
+    status: "Later",
+    category: "Tech",
+    nextAction: "Read & Summarize",
+  };
+
+  function setup(results: Array<SavePageResult | Error>) {
+    const states: SaveState["kind"][] = [];
+    const send = vi.fn(async (_request: CreatePageRequest): Promise<SavePageResult> => {
+      const next = results.shift();
+      if (!next) throw new Error("No more results");
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    const controller = createSaveController(send, (state) => states.push(state.kind));
+    return { controller, send, states };
+  }
+
+  const saved: SavePageResult = { ok: true, page: { id: "p1", url: PAGE_URL } };
+
+  it("goes from saving to saved and exposes the Notion URL", async () => {
+    const { controller, send, states } = setup([saved]);
+
+    await controller.submit(request);
+
+    expect(send).toHaveBeenCalledExactlyOnceWith(request);
+    expect(states).toEqual(["saving", "saved"]);
+    expect(controller.state).toEqual({ kind: "saved", pageUrl: PAGE_URL });
+  });
+
+  it("does not offer a link that is not a Notion URL", async () => {
+    const { controller } = setup([{ ok: true, page: { id: "p1", url: "https://evil.example/x" } }]);
+
+    await controller.submit(request);
+
+    expect(controller.state).toEqual({ kind: "saved", pageUrl: null });
+  });
+
+  it("ignores a second submit while saving", async () => {
+    let finish!: (result: SavePageResult) => void;
+    const send = vi.fn(() => new Promise<SavePageResult>((resolve) => (finish = resolve)));
+    const controller = createSaveController(send, () => {});
+
+    const first = controller.submit(request);
+    expect(controller.canSubmit()).toBe(false);
+    await controller.submit(request);
+    await controller.submit(request);
+    finish(saved);
+    await first;
+
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("does not resubmit a completed save until reset", async () => {
+    const { controller, send } = setup([saved, saved]);
+
+    await controller.submit(request);
+    await controller.submit(request);
+    expect(send).toHaveBeenCalledOnce();
+
+    controller.reset();
+    expect(controller.state.kind).toBe("idle");
+    await controller.submit(request);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("allows a deliberate retry after a definite error", async () => {
+    const { controller, send } = setup([
+      { ok: false, uncertain: false, error: { code: "BACKEND_UNAVAILABLE", message: "Down." } },
+      saved,
+    ]);
+
+    await controller.submit(request);
+    expect(controller.state).toEqual({ kind: "error", code: "BACKEND_UNAVAILABLE", message: "Down." });
+    expect(controller.canSubmit()).toBe(true);
+    // Nothing is resent automatically.
+    expect(send).toHaveBeenCalledOnce();
+
+    await controller.submit(request);
+    expect(controller.state.kind).toBe("saved");
+  });
+
+  it.each([
+    ["UNAUTHORIZED", "The backend rejected the API token."],
+    ["VALIDATION", "Invalid page details. url: required."],
+    ["UNKNOWN_OPTION", 'Status "In progress" is not an option.'],
+    ["NOTION_ERROR", "The integration is not allowed to add pages."],
+    ["RATE_LIMITED", "Notion's rate limit was reached."],
+  ] as const)("reports a %s error and allows a retry", async (code, message) => {
+    const { controller } = setup([{ ok: false, uncertain: false, error: { code, message } }]);
+
+    await controller.submit(request);
+
+    expect(controller.state).toEqual({ kind: "error", code, message });
+    expect(controller.canSubmit()).toBe(true);
+  });
+
+  it("blocks saving after an unconfirmed outcome until the user resets", async () => {
+    const { controller, send } = setup([
+      { ok: false, uncertain: true, error: { code: "NOTION_ERROR", message: "Could not be confirmed." } },
+      saved,
+    ]);
+
+    await controller.submit(request);
+    expect(controller.state).toEqual({ kind: "uncertain", message: "Could not be confirmed." });
+    expect(controller.canSubmit()).toBe(false);
+
+    await controller.submit(request);
+    expect(send).toHaveBeenCalledOnce();
+
+    controller.reset();
+    await controller.submit(request);
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it("treats a failed send as unconfirmed", async () => {
+    const { controller } = setup([new Error("Port closed")]);
+
+    await controller.submit(request);
+
+    expect(controller.state.kind).toBe("uncertain");
+    expect(controller.canSubmit()).toBe(false);
+  });
+
+  it("clears an error on reset", async () => {
+    const { controller } = setup([
+      { ok: false, uncertain: false, error: { code: "RATE_LIMITED", message: "Slow." } },
+    ]);
+
+    await controller.submit(request);
+    controller.reset();
+
+    expect(controller.state.kind).toBe("idle");
+  });
+});

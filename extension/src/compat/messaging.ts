@@ -1,9 +1,14 @@
+import type { CreatePageRequest } from "@sbc/shared";
 import type {
   ActivePageResponse,
   GetActivePageRequest,
+  GetNotionSchemaRequest,
   GetPageMetadataRequest,
   GetStatusRequest,
+  NotionSchemaResult,
   PageMetadataResponse,
+  SavePageRequest,
+  SavePageResult,
   StatusResponse,
 } from "../messages";
 import { toErrorMessage } from "../utils/errors";
@@ -98,5 +103,58 @@ export async function requestPageMetadata(): Promise<PageMetadataResponse> {
         message: `Could not reach the background script: ${toErrorMessage(error)}`,
       },
     };
+  }
+}
+
+const NO_BACKGROUND_REPLY =
+  "The background script did not respond. Reload the extension and try again.";
+
+export async function requestNotionSchema(): Promise<NotionSchemaResult> {
+  const request: GetNotionSchemaRequest = { type: "GET_NOTION_SCHEMA" };
+
+  try {
+    const response = (await browser.runtime.sendMessage(request)) as
+      | NotionSchemaResult
+      | undefined;
+
+    return (
+      response ?? {
+        ok: false,
+        error: { code: "UNEXPECTED_RESPONSE", message: NO_BACKGROUND_REPLY },
+      }
+    );
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: "UNEXPECTED_RESPONSE",
+        message: `Could not reach the background script: ${toErrorMessage(error)}`,
+      },
+    };
+  }
+}
+
+/**
+ * A missing or failed reply is reported as unconfirmed: the background may
+ * have sent the save before the channel closed.
+ */
+export async function requestSavePage(page: CreatePageRequest): Promise<SavePageResult> {
+  const request: SavePageRequest = { type: "SAVE_PAGE", page };
+  const unconfirmed = (detail: string): SavePageResult => ({
+    ok: false,
+    uncertain: true,
+    error: {
+      code: "UNEXPECTED_RESPONSE",
+      message: `${detail} The save could not be confirmed: check the Content Library in Notion before saving again.`,
+    },
+  });
+
+  try {
+    const response = (await browser.runtime.sendMessage(request)) as
+      | SavePageResult
+      | undefined;
+    return response ?? unconfirmed("The background script did not respond.");
+  } catch (error) {
+    return unconfirmed(`Could not reach the background script: ${toErrorMessage(error)}.`);
   }
 }

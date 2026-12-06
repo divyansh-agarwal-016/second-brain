@@ -1,10 +1,16 @@
-import type { HealthResponse } from "@sbc/shared";
+import type {
+  CreatePageRequest,
+  HealthResponse,
+  NotionSchemaResponse,
+} from "@sbc/shared";
 import type { PageMetadata } from "./extractors/types";
 import type { PageInfo } from "./page/page-info";
 
 export const GET_STATUS = "GET_STATUS" as const;
 export const GET_ACTIVE_PAGE = "GET_ACTIVE_PAGE" as const;
 export const GET_PAGE_METADATA = "GET_PAGE_METADATA" as const;
+export const GET_NOTION_SCHEMA = "GET_NOTION_SCHEMA" as const;
+export const SAVE_PAGE = "SAVE_PAGE" as const;
 
 export interface GetStatusRequest {
   type: typeof GET_STATUS;
@@ -69,3 +75,50 @@ export type PageMetadataResponse =
       ok: false;
       error: { code: PageMetadataErrorCode; message: string };
     };
+
+export interface GetNotionSchemaRequest {
+  type: typeof GET_NOTION_SCHEMA;
+}
+
+export interface SavePageRequest {
+  type: typeof SAVE_PAGE;
+  page: CreatePageRequest;
+}
+
+export type NotionSchema = NotionSchemaResponse["schema"];
+
+/**
+ * Why a backend request failed, as the popup needs to explain it:
+ * - NOT_CONFIGURED: no API token saved, or the backend URL is invalid.
+ * - BACKEND_UNAVAILABLE: the backend could not be reached.
+ * - UNAUTHORIZED: the backend rejected the API token.
+ * - VALIDATION / UNKNOWN_OPTION / NOTION_ERROR / RATE_LIMITED: the backend's
+ *   own error codes, passed through with its message.
+ * - UNEXPECTED_RESPONSE: the backend replied with something unrecognisable.
+ */
+export type BackendErrorCode =
+  | "NOT_CONFIGURED"
+  | "BACKEND_UNAVAILABLE"
+  | "UNAUTHORIZED"
+  | "VALIDATION"
+  | "UNKNOWN_OPTION"
+  | "NOTION_ERROR"
+  | "RATE_LIMITED"
+  | "UNEXPECTED_RESPONSE";
+
+export interface BackendError {
+  code: BackendErrorCode;
+  message: string;
+}
+
+export type NotionSchemaResult =
+  | { ok: true; schema: NotionSchema }
+  | { ok: false; error: BackendError };
+
+/**
+ * `uncertain` means the page may have been created even though the save was
+ * not confirmed. The popup must not resend automatically in that case.
+ */
+export type SavePageResult =
+  | { ok: true; page: { id: string; url: string } }
+  | { ok: false; uncertain: boolean; error: BackendError };

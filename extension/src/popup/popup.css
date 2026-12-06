@@ -129,7 +129,8 @@ h2 {
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   width: 100%;
   padding: 7px 9px;
   border: 1px solid var(--border);
@@ -140,12 +141,20 @@ h2 {
   font-size: 13px;
 }
 
-.field input[aria-invalid="true"] {
+.field textarea {
+  resize: vertical;
+  min-height: 3.2em;
+}
+
+.field input[aria-invalid="true"],
+.field select[aria-invalid="true"],
+.field textarea[aria-invalid="true"] {
   border-color: var(--error-text);
 }
 
 .field input:focus-visible,
-.field select:focus-visible {
+.field select:focus-visible,
+.field textarea:focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 1px;
 }
@@ -184,6 +193,60 @@ h2 {
   max-height: 6.5em;
   overflow-y: auto;
   white-space: pre-line;
+}
+
+button.small {
+  justify-self: start;
+  padding: 4px 9px;
+  font-size: 12px;
+}
+
+.save-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.save-result {
+  padding: 8px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.save-result p {
+  margin: 0;
+}
+
+.save-result p + p,
+.save-result a {
+  margin-top: 4px;
+}
+
+.save-result a {
+  display: inline-block;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.save-result[data-state="saved"] {
+  background: var(--ok-bg);
+  border-color: transparent;
+  color: var(--ok-text);
+}
+
+.save-result[data-state="error"] {
+  background: var(--error-bg);
+  border-color: transparent;
+  color: var(--error-text);
+}
+
+.save-result[data-state="uncertain"] {
+  background: var(--warn-bg);
+  border-color: transparent;
+  color: var(--warn-text);
 }
 
 .page-note {

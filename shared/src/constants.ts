@@ -12,6 +12,15 @@ export const DEFAULT_PORT = 3000;
 export const RATE_LIMIT_WINDOW_MS = 60_000;
 export const RATE_LIMIT_MAX = 120;
 
+/**
+ * Sent by POST /api/pages when Notion may have created the page but did not
+ * confirm it (timeout, lost connection, unreadable reply). Clients look for
+ * this sentence to tell an unconfirmed save from a definite failure, and must
+ * not resend automatically.
+ */
+export const SAVE_UNCONFIRMED_NOTE =
+  "It may still have been created: check the Content Library before saving again.";
+
 export const ErrorCode = {
   UNAUTHORIZED: "UNAUTHORIZED",
   VALIDATION: "VALIDATION",

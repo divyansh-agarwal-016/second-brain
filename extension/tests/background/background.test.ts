@@ -299,3 +299,84 @@ describe("existing messages", () => {
     },
   );
 });
+
+describe("GET_NOTION_SCHEMA and SAVE_PAGE", () => {
+  const page = {
+    title: "How X works",
+    url: "https://example.com/x",
+    type: "Blog",
+    status: "Later",
+    category: "Tech",
+    nextAction: "Read & Summarize",
+  };
+  const PAGE_URL = "https://www.notion.so/Test-11111111222243338444555555555555";
+
+  it("answers GET_NOTION_SCHEMA from the backend's schema endpoint", async () => {
+    const { makeNotionSchema } = await import("../fixtures/notion");
+    const schema = makeNotionSchema();
+    fetchMock.mockResolvedValue(new Response(JSON.stringify({ ok: true, schema }), { status: 200 }));
+
+    const { keptOpen, response } = await send({ type: "GET_NOTION_SCHEMA" });
+
+    expect(keptOpen).toBe(true);
+    expect(response).toEqual({ ok: true, schema });
+    expect(String(fetchMock.mock.calls[0]![0])).toBe("http://localhost:3000/api/notion/schema");
+  });
+
+  it("saves a page through the backend", async () => {
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, created: true, page: { id: "p1", url: PAGE_URL } }), {
+        status: 201,
+      }),
+    );
+
+    const { keptOpen, response } = await send({ type: "SAVE_PAGE", page });
+
+    expect(keptOpen).toBe(true);
+    expect(response).toEqual({ ok: true, page: { id: "p1", url: PAGE_URL } });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe("http://localhost:3000/api/pages");
+    expect(JSON.parse(String(init?.body))).toEqual(page);
+  });
+
+  it("sends identical concurrent saves to the backend only once", async () => {
+    let respond!: (response: Response) => void;
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => (respond = resolve)));
+
+    const first = send({ type: "SAVE_PAGE", page });
+    const second = send({ type: "SAVE_PAGE", page: { ...page } });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    respond(
+      new Response(JSON.stringify({ ok: true, created: true, page: { id: "p1", url: PAGE_URL } }), {
+        status: 201,
+      }),
+    );
+
+    const [a, b] = await Promise.all([first, second]);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(a.response).toEqual(b.response);
+
+    // Once finished, a deliberate new save goes through again.
+    fetchMock.mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, created: true, page: { id: "p2", url: PAGE_URL } }), {
+        status: 201,
+      }),
+    );
+    await send({ type: "SAVE_PAGE", page });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("validates the page before contacting the backend", async () => {
+    const { response } = await send({ type: "SAVE_PAGE", page: { ...page, rating: "⭐" } });
+
+    expect(response).toMatchObject({ ok: false, uncertain: false, error: { code: "VALIDATION" } });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("ignores a SAVE_PAGE message without a page", async () => {
+    const { keptOpen } = await send({ type: "SAVE_PAGE" });
+
+    expect(keptOpen).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

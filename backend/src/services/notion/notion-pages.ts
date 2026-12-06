@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   ErrorCode,
+  SAVE_UNCONFIRMED_NOTE,
   type NotionProperty,
   type ValidatedCreatePageRequest,
 } from "@sbc/shared";
@@ -127,8 +128,7 @@ export function buildPageProperties(
   return properties;
 }
 
-const UNCONFIRMED =
-  "It may still have been created: check the Content Library before saving again.";
+const UNCONFIRMED = SAVE_UNCONFIRMED_NOTE;
 
 function createFailure(error: unknown): NotionServiceError {
   if (!(error instanceof NotionRequestError)) {

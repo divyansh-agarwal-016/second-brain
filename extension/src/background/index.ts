@@ -12,14 +12,19 @@ import { buildPageMetadataResponse } from "../page/page-metadata";
 import type {
   ActivePageResponse,
   GetActivePageRequest,
+  GetNotionSchemaRequest,
   GetPageMetadataRequest,
   GetStatusRequest,
+  NotionSchemaResult,
   PageMetadataResponse,
+  SavePageRequest,
+  SavePageResult,
   StatusPayload,
   StatusResponse,
 } from "../messages";
 import { backendOriginPattern, getSettings } from "../storage/settings";
 import { toErrorMessage } from "../utils/errors";
+import { requestNotionSchema, savePageToNotion } from "./notion-api";
 import { requestYouTubeOEmbed } from "./youtube-oembed";
 
 const FETCH_TIMEOUT_MS = 5_000;
@@ -203,6 +208,44 @@ function isGetPageMetadataRequest(
   );
 }
 
+function isGetNotionSchemaRequest(message: unknown): message is GetNotionSchemaRequest {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    (message as { type?: unknown }).type === "GET_NOTION_SCHEMA"
+  );
+}
+
+function isSavePageRequest(message: unknown): message is SavePageRequest {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    (message as { type?: unknown }).type === "SAVE_PAGE" &&
+    "page" in message
+  );
+}
+
+/**
+ * Saves in progress, keyed by their exact content. A second identical request
+ * while the first is pending (a double click, or two open popups) shares the
+ * first one's result instead of creating a second page.
+ */
+const savesInFlight = new Map<string, Promise<SavePageResult>>();
+
+function savePage(page: unknown): Promise<SavePageResult> {
+  const key = JSON.stringify(page);
+  const pending = savesInFlight.get(key);
+  if (pending) {
+    return pending;
+  }
+
+  const save = getSettings()
+    .then((settings) => savePageToNotion(settings, page))
+    .finally(() => savesInFlight.delete(key));
+  savesInFlight.set(key, save);
+  return save;
+}
+
 async function getPageMetadataResponse(): Promise<PageMetadataResponse> {
   try {
     const [tab] = await browser.tabs.query({
@@ -246,6 +289,39 @@ async function getActivePageResponse(): Promise<ActivePageResponse> {
 }
 
 browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (isGetNotionSchemaRequest(message)) {
+    void getSettings()
+      .then((settings) => requestNotionSchema(settings))
+      .then((response) => sendResponse(response))
+      .catch((error: unknown) =>
+        sendResponse({
+          ok: false,
+          error: { code: "UNEXPECTED_RESPONSE", message: toErrorMessage(error) },
+        } satisfies NotionSchemaResult),
+      );
+
+    return true;
+  }
+
+  if (isSavePageRequest(message)) {
+    void savePage(message.page)
+      .then((response) => sendResponse(response))
+      .catch((error: unknown) =>
+        // An unexpected failure here may have happened after the request was
+        // sent, so the outcome is treated as unconfirmed.
+        sendResponse({
+          ok: false,
+          uncertain: true,
+          error: {
+            code: "UNEXPECTED_RESPONSE",
+            message: `The save could not be confirmed (${toErrorMessage(error)}). Check the Content Library in Notion before saving again.`,
+          },
+        } satisfies SavePageResult),
+      );
+
+    return true;
+  }
+
   if (isGetPageMetadataRequest(message)) {
     void getPageMetadataResponse()
       .then((response) => sendResponse(response))
