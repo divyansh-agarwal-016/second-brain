@@ -41,3 +41,27 @@ export const apiErrorSchema = z.object({
 });
 
 export type ApiErrorResponse = z.infer<typeof apiErrorSchema>;
+
+/**
+ * Normalised response from the backend's YouTube oEmbed proxy. The proxy is
+ * only used as a fallback when live YouTube DOM metadata is missing or stale.
+ */
+export const youtubeOEmbedMetadataSchema = z.object({
+  title: z.string().min(1),
+  thumbnailUrl: z.string().min(1).nullable(),
+  authorName: z.string().min(1).nullable(),
+  providerName: z.string().min(1).nullable(),
+});
+
+export type YouTubeOEmbedMetadata = z.infer<
+  typeof youtubeOEmbedMetadataSchema
+>;
+
+export const youtubeOEmbedResponseSchema = z.object({
+  ok: z.literal(true),
+  metadata: youtubeOEmbedMetadataSchema,
+});
+
+export type YouTubeOEmbedResponse = z.infer<
+  typeof youtubeOEmbedResponseSchema
+>;

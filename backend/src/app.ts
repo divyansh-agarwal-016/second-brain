@@ -9,9 +9,11 @@ import {
   SERVICE_VERSION,
   type HealthResponse,
   type PingResponse,
+  type YouTubeOEmbedResponse,
 } from "@sbc/shared";
 import { requireToken } from "./middleware/auth";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler";
+import { fetchYouTubeOEmbed } from "./services/youtube-oembed";
 import { apiErrorBody } from "./utils/api-error";
 
 export interface CreateAppOptions {
@@ -68,6 +70,35 @@ export function createApp({
     const body: PingResponse = {
       ok: true,
       authenticated: true,
+    };
+    res.status(200).json(body);
+  });
+
+  app.get("/api/youtube/oembed", async (req, res) => {
+    const rawUrl = req.query.url;
+
+    if (typeof rawUrl !== "string" || !rawUrl.trim()) {
+      res
+        .status(400)
+        .json(
+          apiErrorBody(
+            ErrorCode.VALIDATION,
+            "The url query parameter is required.",
+          ),
+        );
+      return;
+    }
+
+    const result = await fetchYouTubeOEmbed(rawUrl);
+
+    if (!result.ok) {
+      res.status(result.status).json(apiErrorBody(result.code, result.message));
+      return;
+    }
+
+    const body: YouTubeOEmbedResponse = {
+      ok: true,
+      metadata: result.metadata,
     };
     res.status(200).json(body);
   });
