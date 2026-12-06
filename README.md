@@ -145,7 +145,11 @@ npm install
 cp backend/.env.example backend/.env
 ```
 
-Edit `backend/.env` and set a real `API_TOKEN`. Generate one with:
+Edit `backend/.env` and set a real `API_TOKEN`. For Notion (Phase 4), also set
+`NOTION_TOKEN` (the internal integration secret) and `NOTION_DATABASE_ID` (the
+Content Library database ID or its URL), and add the integration to the
+database under ••• → Connections. The backend starts without the Notion
+settings. Generate an API token with:
 
 ```bash
 openssl rand -hex 32
@@ -418,6 +422,19 @@ All `/api/*` routes require `x-api-token`. `/health` is public.
 | `GET /health` | No | `{ ok, service, version }` |
 | `GET /api/ping` | Yes | `{ ok, authenticated }` |
 | `GET /api/youtube/oembed?url=` | Yes | `{ ok, metadata: { title, thumbnailUrl, authorName, providerName } }` |
+| `GET /api/notion/schema` | Yes | `{ ok, schema: { notionVersion, database, dataSource, properties, contract } }` |
+
+`/api/notion/schema` (Phase 4) is read-only: it makes two `GET` requests to
+Notion, retrieving the database and then its data source, and returns every
+property with its type and its select, multi-select or status options. It also
+checks the properties the extension needs (Title, Link, Type, Status,
+Category, Next Action, Why Saved?, Rating) and reports any that are missing or
+have an unexpected type. Requests use Notion API version `2026-12-01`, pinned
+in `backend/src/services/notion/notion-client.ts`. Missing configuration
+returns 503 `NOTION_ERROR`; Notion failures (bad token, database not shared,
+no data source) return 502 `NOTION_ERROR` with a plain explanation; Notion
+rate limits return 503 `RATE_LIMITED`. The Notion token is never sent to the
+extension or included in responses.
 
 `/api/youtube/oembed` accepts only YouTube video URLs (`watch`, `youtu.be`,
 `embed`, `live`; 11-character ID) and rewrites them to a canonical watch URL
@@ -555,8 +572,8 @@ Phase 3, run on 6 December 2026:
 
 ## Security notes
 
-- The Notion integration token is not present anywhere yet. In Phase 4 it will
-  go only in `backend/.env`.
+- The Notion integration token lives only in `backend/.env` and is used only by
+  the backend. No endpoint returns it, and the schema endpoint only reads.
 - The extension stores the backend URL and API token in `storage.local`. Any
   code running in the extension's own origin can read that token; this is the
   same trust model as the extension itself. Do not use a shared production token

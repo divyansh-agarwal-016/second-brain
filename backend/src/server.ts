@@ -3,7 +3,14 @@ import { loadEnv } from "./config/env";
 
 function main(): void {
   const env = loadEnv();
-  const app = createApp({ apiToken: env.API_TOKEN });
+  const app = createApp({
+    apiToken: env.API_TOKEN,
+    notion: {
+      token: env.NOTION_TOKEN,
+      databaseId: env.NOTION_DATABASE_ID,
+      dataSourceId: env.NOTION_DATA_SOURCE_ID,
+    },
+  });
 
   const server = app.listen(env.PORT, () => {
     console.log(`Second Brain Capture API listening on http://localhost:${env.PORT}`);

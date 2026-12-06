@@ -8,22 +8,39 @@ import {
   SERVICE_NAME,
   SERVICE_VERSION,
   type HealthResponse,
+  type NotionSchemaResponse,
   type PingResponse,
   type YouTubeOEmbedResponse,
 } from "@sbc/shared";
 import { requireToken } from "./middleware/auth";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler";
+import { createNotionClient } from "./services/notion/notion-client";
+import {
+  fetchContentLibrarySchema,
+  normaliseNotionId,
+  NotionSchemaError,
+} from "./services/notion/notion-schema";
 import { fetchYouTubeOEmbed } from "./services/youtube-oembed";
 import { apiErrorBody } from "./utils/api-error";
+
+export interface NotionOptions {
+  token?: string | undefined;
+  databaseId?: string | undefined;
+  dataSourceId?: string | undefined;
+  /** Injected in tests; defaults to the global fetch. */
+  fetchImpl?: typeof fetch;
+}
 
 export interface CreateAppOptions {
   apiToken: string;
   version?: string;
+  notion?: NotionOptions;
 }
 
 export function createApp({
   apiToken,
   version = SERVICE_VERSION,
+  notion = {},
 }: CreateAppOptions): Express {
   if (!apiToken) {
     throw new Error("createApp requires a non-empty API token.");
@@ -101,6 +118,56 @@ export function createApp({
       metadata: result.metadata,
     };
     res.status(200).json(body);
+  });
+
+  // Read-only: GET requests to Notion only. Nothing is created or changed.
+  app.get("/api/notion/schema", async (_req, res) => {
+    const configError = (message: string) =>
+      res.status(503).json(apiErrorBody(ErrorCode.NOTION_ERROR, message));
+
+    const missing = [
+      notion.token ? null : "NOTION_TOKEN",
+      notion.databaseId ? null : "NOTION_DATABASE_ID",
+    ].filter((name): name is string => name !== null);
+
+    if (missing.length > 0) {
+      configError(
+        `Notion is not configured. Set ${missing.join(" and ")} in backend/.env and restart the backend.`,
+      );
+      return;
+    }
+
+    const databaseId = normaliseNotionId(notion.databaseId!);
+    if (!databaseId) {
+      configError("NOTION_DATABASE_ID is not a valid Notion database ID or URL.");
+      return;
+    }
+
+    let dataSourceId: string | null = null;
+    if (notion.dataSourceId) {
+      dataSourceId = normaliseNotionId(notion.dataSourceId);
+      if (!dataSourceId) {
+        configError("NOTION_DATA_SOURCE_ID is not a valid Notion ID.");
+        return;
+      }
+    }
+
+    const client = createNotionClient({
+      token: notion.token!,
+      ...(notion.fetchImpl ? { fetchImpl: notion.fetchImpl } : {}),
+    });
+
+    try {
+      const schema = await fetchContentLibrarySchema(client, { databaseId, dataSourceId });
+      const body: NotionSchemaResponse = { ok: true, schema };
+      res.status(200).json(body);
+    } catch (error) {
+      if (error instanceof NotionSchemaError) {
+        res.status(error.httpStatus).json(apiErrorBody(error.code, error.message));
+        return;
+      }
+      throw error;
+    }
   });
 
   app.use(notFoundHandler);

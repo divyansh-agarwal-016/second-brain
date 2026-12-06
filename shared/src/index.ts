@@ -65,3 +65,58 @@ export const youtubeOEmbedResponseSchema = z.object({
 export type YouTubeOEmbedResponse = z.infer<
   typeof youtubeOEmbedResponseSchema
 >;
+
+/**
+ * GET /api/notion/schema: the Content Library data source's real property
+ * schema, plus a check against the properties the extension expects.
+ */
+export const notionOptionSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  color: z.string().nullable(),
+});
+
+export type NotionOption = z.infer<typeof notionOptionSchema>;
+
+export const notionStatusGroupSchema = z.object({
+  name: z.string(),
+  optionNames: z.array(z.string()),
+});
+
+export const notionPropertySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  type: z.string(),
+  /** Present for select, multi_select and status properties. */
+  options: z.array(notionOptionSchema).optional(),
+  /** Present for status properties. */
+  groups: z.array(notionStatusGroupSchema).optional(),
+});
+
+export type NotionProperty = z.infer<typeof notionPropertySchema>;
+
+export const contractCheckSchema = z.object({
+  name: z.string(),
+  acceptedTypes: z.array(z.string()),
+  status: z.enum(["ok", "missing", "unexpected_type"]),
+  actualType: z.string().nullable(),
+  message: z.string().nullable(),
+});
+
+export type ContractCheck = z.infer<typeof contractCheckSchema>;
+
+export const notionSchemaResponseSchema = z.object({
+  ok: z.literal(true),
+  schema: z.object({
+    notionVersion: z.string(),
+    database: z.object({ id: z.string(), title: z.string() }),
+    dataSource: z.object({ id: z.string(), name: z.string() }),
+    properties: z.array(notionPropertySchema),
+    contract: z.object({
+      valid: z.boolean(),
+      checks: z.array(contractCheckSchema),
+    }),
+  }),
+});
+
+export type NotionSchemaResponse = z.infer<typeof notionSchemaResponseSchema>;
