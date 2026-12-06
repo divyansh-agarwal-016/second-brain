@@ -1,12 +1,14 @@
 import cors from "cors";
-import express, { type Express } from "express";
+import express, { type Express, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import {
+  createPageRequestSchema,
   ErrorCode,
   RATE_LIMIT_MAX,
   RATE_LIMIT_WINDOW_MS,
   SERVICE_NAME,
   SERVICE_VERSION,
+  type CreatePageResponse,
   type HealthResponse,
   type NotionSchemaResponse,
   type PingResponse,
@@ -14,11 +16,13 @@ import {
 } from "@sbc/shared";
 import { requireToken } from "./middleware/auth";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler";
-import { createNotionClient } from "./services/notion/notion-client";
+import { createNotionClient, type NotionClient } from "./services/notion/notion-client";
+import { createContentPage } from "./services/notion/notion-pages";
 import {
   fetchContentLibrarySchema,
   normaliseNotionId,
-  NotionSchemaError,
+  NotionServiceError,
+  type SchemaTarget,
 } from "./services/notion/notion-schema";
 import { fetchYouTubeOEmbed } from "./services/youtube-oembed";
 import { apiErrorBody } from "./utils/api-error";
@@ -120,10 +124,18 @@ export function createApp({
     res.status(200).json(body);
   });
 
-  // Read-only: GET requests to Notion only. Nothing is created or changed.
-  app.get("/api/notion/schema", async (_req, res) => {
-    const configError = (message: string) =>
+  /**
+   * Checks the Notion settings and builds a client. On a configuration
+   * problem it sends 503 NOTION_ERROR and returns null, without contacting
+   * Notion.
+   */
+  function notionContext(
+    res: Response,
+  ): { client: NotionClient; target: SchemaTarget } | null {
+    const configError = (message: string) => {
       res.status(503).json(apiErrorBody(ErrorCode.NOTION_ERROR, message));
+      return null;
+    };
 
     const missing = [
       notion.token ? null : "NOTION_TOKEN",
@@ -131,24 +143,21 @@ export function createApp({
     ].filter((name): name is string => name !== null);
 
     if (missing.length > 0) {
-      configError(
+      return configError(
         `Notion is not configured. Set ${missing.join(" and ")} in backend/.env and restart the backend.`,
       );
-      return;
     }
 
     const databaseId = normaliseNotionId(notion.databaseId!);
     if (!databaseId) {
-      configError("NOTION_DATABASE_ID is not a valid Notion database ID or URL.");
-      return;
+      return configError("NOTION_DATABASE_ID is not a valid Notion database ID or URL.");
     }
 
     let dataSourceId: string | null = null;
     if (notion.dataSourceId) {
       dataSourceId = normaliseNotionId(notion.dataSourceId);
       if (!dataSourceId) {
-        configError("NOTION_DATA_SOURCE_ID is not a valid Notion ID.");
-        return;
+        return configError("NOTION_DATA_SOURCE_ID is not a valid Notion ID.");
       }
     }
 
@@ -157,16 +166,59 @@ export function createApp({
       ...(notion.fetchImpl ? { fetchImpl: notion.fetchImpl } : {}),
     });
 
+    return { client, target: { databaseId, dataSourceId } };
+  }
+
+  function sendNotionError(res: Response, error: unknown): void {
+    if (error instanceof NotionServiceError) {
+      res.status(error.httpStatus).json(apiErrorBody(error.code, error.message));
+      return;
+    }
+    throw error;
+  }
+
+  // Read-only: GET requests to Notion only. Nothing is created or changed.
+  app.get("/api/notion/schema", async (_req, res) => {
+    const context = notionContext(res);
+    if (!context) return;
+
     try {
-      const schema = await fetchContentLibrarySchema(client, { databaseId, dataSourceId });
+      const schema = await fetchContentLibrarySchema(context.client, context.target);
       const body: NotionSchemaResponse = { ok: true, schema };
       res.status(200).json(body);
     } catch (error) {
-      if (error instanceof NotionSchemaError) {
-        res.status(error.httpStatus).json(apiErrorBody(error.code, error.message));
-        return;
-      }
-      throw error;
+      sendNotionError(res, error);
+    }
+  });
+
+  // Creates one new Content Library page. Never updates an existing page.
+  app.post("/api/pages", async (req, res) => {
+    const parsed = createPageRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      const details = parsed.error.issues
+        .map((issue) => {
+          if (issue.code === "unrecognized_keys") {
+            return `Unexpected field${issue.keys.length > 1 ? "s" : ""}: ${issue.keys.join(", ")}.`;
+          }
+          const field = issue.path.join(".");
+          return field ? `${field}: ${issue.message}.` : `${issue.message}.`;
+        })
+        .join(" ");
+      res
+        .status(400)
+        .json(apiErrorBody(ErrorCode.VALIDATION, `Invalid page details. ${details}`));
+      return;
+    }
+
+    const context = notionContext(res);
+    if (!context) return;
+
+    try {
+      const page = await createContentPage(context.client, context.target, parsed.data);
+      const body: CreatePageResponse = { ok: true, created: true, page };
+      res.status(201).json(body);
+    } catch (error) {
+      sendNotionError(res, error);
     }
   });
 

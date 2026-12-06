@@ -423,6 +423,7 @@ All `/api/*` routes require `x-api-token`. `/health` is public.
 | `GET /api/ping` | Yes | `{ ok, authenticated }` |
 | `GET /api/youtube/oembed?url=` | Yes | `{ ok, metadata: { title, thumbnailUrl, authorName, providerName } }` |
 | `GET /api/notion/schema` | Yes | `{ ok, schema: { notionVersion, database, dataSource, properties, contract } }` |
+| `POST /api/pages` | Yes | Creates one new Content Library page: `201 { ok, created: true, page: { id, url } }` |
 
 `/api/notion/schema` (Phase 4) is read-only: it makes two `GET` requests to
 Notion, retrieving the database and then its data source, and returns every
@@ -435,6 +436,18 @@ returns 503 `NOTION_ERROR`; Notion failures (bad token, database not shared,
 no data source) return 502 `NOTION_ERROR` with a plain explanation; Notion
 rate limits return 503 `RATE_LIMITED`. The Notion token is never sent to the
 extension or included in responses.
+
+`POST /api/pages` (Phase 4) takes `title`, `url` (http/https), `type`,
+`status`, `category`, `nextAction` and an optional `whySaved`. Any other
+field, including `rating`, is rejected with 400 `VALIDATION`. Before writing it
+reads the live schema and checks each choice against the property's current
+options by exact name; an unknown choice returns 422 `UNKNOWN_OPTION` and
+nothing is written. This matters because Notion would otherwise silently add
+the unknown option to the database. The page is created with
+`parent: { type: "data_source_id", data_source_id }`; Rating is never set and
+existing pages are never updated. Saves are not retried automatically: after a
+timeout (504) or lost connection the page may already exist, and the error
+says so.
 
 `/api/youtube/oembed` accepts only YouTube video URLs (`watch`, `youtu.be`,
 `embed`, `live`; 11-character ID) and rewrites them to a canonical watch URL

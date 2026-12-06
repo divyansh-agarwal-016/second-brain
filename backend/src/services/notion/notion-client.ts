@@ -1,9 +1,10 @@
 /**
- * Minimal Notion REST client: authenticated GET requests only.
+ * Minimal Notion REST client: authenticated GET and POST requests.
  *
  * Written on fetch rather than @notionhq/client so the pinned API version is
  * explicit (the SDK defaults to an older one) and tests can inject a fake
- * fetch. Nothing here can create, update or delete Notion content.
+ * fetch. There is no PATCH or DELETE: the backend can read and create, never
+ * update, archive or delete Notion content. Requests are never retried.
  */
 
 export const NOTION_API_BASE = "https://api.notion.com/v1";
@@ -25,6 +26,7 @@ export type NotionFailureKind =
   | "forbidden"
   | "invalid_request"
   | "rate_limited"
+  | "timeout"
   | "unavailable"
   | "bad_response";
 
@@ -44,6 +46,7 @@ export class NotionRequestError extends Error {
 
 export interface NotionClient {
   get(path: string): Promise<unknown>;
+  post(path: string, body: unknown): Promise<unknown>;
 }
 
 export interface NotionClientOptions {
@@ -78,52 +81,69 @@ export function createNotionClient({
   fetchImpl = fetch,
   baseUrl = NOTION_API_BASE,
 }: NotionClientOptions): NotionClient {
+  async function send(method: "GET" | "POST", path: string, body?: unknown): Promise<unknown> {
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`,
+      "Notion-Version": NOTION_VERSION,
+      Accept: "application/json",
+    };
+    if (body !== undefined) {
+      headers["Content-Type"] = "application/json";
+    }
+
+    let response: Response;
+    try {
+      response = await fetchImpl(`${baseUrl}${path}`, {
+        method,
+        headers,
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        redirect: "error",
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch (error) {
+      const timedOut = (error as { name?: unknown } | null)?.name === "TimeoutError";
+      throw new NotionRequestError(
+        timedOut ? "timeout" : "unavailable",
+        timedOut ? "The Notion API did not respond in time." : "Could not reach the Notion API.",
+      );
+    }
+
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
+      const timedOut = (error as { name?: unknown } | null)?.name === "TimeoutError";
+      throw new NotionRequestError(
+        timedOut ? "timeout" : "unavailable",
+        "The Notion API response could not be read.",
+      );
+    }
+
+    if (!response.ok) {
+      const { code, message } = readErrorBody(text);
+      const retryAfter = Number(response.headers.get("retry-after"));
+      throw new NotionRequestError(
+        kindForStatus(response.status, code),
+        message ?? `Notion returned HTTP ${response.status}.`,
+        code,
+        response.status,
+        Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
+      );
+    }
+
+    if (text.length > MAX_RESPONSE_CHARS) {
+      throw new NotionRequestError("bad_response", "The Notion API response was too large.");
+    }
+
+    try {
+      return JSON.parse(text) as unknown;
+    } catch {
+      throw new NotionRequestError("bad_response", "The Notion API returned invalid JSON.");
+    }
+  }
+
   return {
-    async get(path: string): Promise<unknown> {
-      let response: Response;
-      try {
-        response = await fetchImpl(`${baseUrl}${path}`, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Notion-Version": NOTION_VERSION,
-            Accept: "application/json",
-          },
-          redirect: "error",
-          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-        });
-      } catch {
-        throw new NotionRequestError("unavailable", "Could not reach the Notion API.");
-      }
-
-      let text: string;
-      try {
-        text = await response.text();
-      } catch {
-        throw new NotionRequestError("unavailable", "The Notion API response could not be read.");
-      }
-
-      if (!response.ok) {
-        const { code, message } = readErrorBody(text);
-        const retryAfter = Number(response.headers.get("retry-after"));
-        throw new NotionRequestError(
-          kindForStatus(response.status, code),
-          message ?? `Notion returned HTTP ${response.status}.`,
-          code,
-          response.status,
-          Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : null,
-        );
-      }
-
-      if (text.length > MAX_RESPONSE_CHARS) {
-        throw new NotionRequestError("bad_response", "The Notion API response was too large.");
-      }
-
-      try {
-        return JSON.parse(text) as unknown;
-      } catch {
-        throw new NotionRequestError("bad_response", "The Notion API returned invalid JSON.");
-      }
-    },
+    get: (path) => send("GET", path),
+    post: (path, body) => send("POST", path, body),
   };
 }

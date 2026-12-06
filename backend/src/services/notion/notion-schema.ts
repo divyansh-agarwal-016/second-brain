@@ -42,14 +42,15 @@ export const CONTENT_LIBRARY_CONTRACT: readonly ContractEntry[] = [
   { name: "Rating", acceptedTypes: ["select", "number"] },
 ];
 
-export class NotionSchemaError extends Error {
+/** A Notion failure already translated to an HTTP status and API error. */
+export class NotionServiceError extends Error {
   constructor(
     readonly httpStatus: number,
     readonly code: ErrorCode,
     message: string,
   ) {
     super(message);
-    this.name = "NotionSchemaError";
+    this.name = "NotionServiceError";
   }
 }
 
@@ -204,22 +205,25 @@ export function checkContract(
   return { valid: checks.every((check) => check.status === "ok"), checks };
 }
 
-function requestFailure(error: unknown, what: "database" | "data source"): NotionSchemaError {
+export function requestFailure(
+  error: unknown,
+  what: "database" | "data source",
+): NotionServiceError {
   if (!(error instanceof NotionRequestError)) {
-    return new NotionSchemaError(502, ErrorCode.NOTION_ERROR, `Reading the Notion ${what} failed.`);
+    return new NotionServiceError(502, ErrorCode.NOTION_ERROR, `Reading the Notion ${what} failed.`);
   }
 
   const detail = error.notionCode ? ` (Notion: ${error.notionCode})` : "";
 
   switch (error.kind) {
     case "unauthorized":
-      return new NotionSchemaError(
+      return new NotionServiceError(
         502,
         ErrorCode.NOTION_ERROR,
         `Notion rejected the integration token. Check NOTION_TOKEN in backend/.env${detail}.`,
       );
     case "not_found":
-      return new NotionSchemaError(
+      return new NotionServiceError(
         502,
         ErrorCode.NOTION_ERROR,
         what === "database"
@@ -227,31 +231,32 @@ function requestFailure(error: unknown, what: "database" | "data source"): Notio
           : `Notion could not find the data source, or the integration cannot access it. Check NOTION_DATA_SOURCE_ID and the database's connections${detail}.`,
       );
     case "forbidden":
-      return new NotionSchemaError(
+      return new NotionServiceError(
         502,
         ErrorCode.NOTION_ERROR,
         `The integration is not allowed to read this ${what}. Make sure it has the "Read content" capability${detail}.`,
       );
     case "invalid_request":
-      return new NotionSchemaError(
+      return new NotionServiceError(
         502,
         ErrorCode.NOTION_ERROR,
         `Notion rejected the request for the ${what}: ${error.message}${detail}`,
       );
     case "rate_limited":
-      return new NotionSchemaError(
+      return new NotionServiceError(
         503,
         ErrorCode.RATE_LIMITED,
         `Notion's rate limit was reached. Try again${error.retryAfterSeconds ? ` in ${error.retryAfterSeconds} seconds` : " shortly"}.`,
       );
+    case "timeout":
     case "unavailable":
-      return new NotionSchemaError(
+      return new NotionServiceError(
         502,
         ErrorCode.NOTION_ERROR,
         `Notion is unavailable or did not respond while reading the ${what}.`,
       );
     case "bad_response":
-      return new NotionSchemaError(
+      return new NotionServiceError(
         502,
         ErrorCode.NOTION_ERROR,
         `Notion returned an unreadable response for the ${what}.`,
@@ -288,7 +293,7 @@ export async function fetchContentLibrarySchema(
   );
   const database = databaseSchema.safeParse(rawDatabase);
   if (!database.success) {
-    throw new NotionSchemaError(
+    throw new NotionServiceError(
       502,
       ErrorCode.NOTION_ERROR,
       "Notion returned an unexpected database object. Check that NOTION_DATABASE_ID is a database ID, not a page or data source ID.",
@@ -297,7 +302,7 @@ export async function fetchContentLibrarySchema(
 
   const sources = database.data.data_sources ?? [];
   if (sources.length === 0) {
-    throw new NotionSchemaError(
+    throw new NotionServiceError(
       502,
       ErrorCode.NOTION_ERROR,
       "The database has no data source the integration can read.",
@@ -309,7 +314,7 @@ export async function fetchContentLibrarySchema(
     const wanted = target.dataSourceId.replace(/-/g, "").toLowerCase();
     const match = sources.find((s) => s.id.replace(/-/g, "").toLowerCase() === wanted);
     if (!match) {
-      throw new NotionSchemaError(
+      throw new NotionServiceError(
         502,
         ErrorCode.NOTION_ERROR,
         `NOTION_DATA_SOURCE_ID does not belong to this database. Its data sources are: ${sources
@@ -319,7 +324,7 @@ export async function fetchContentLibrarySchema(
     }
     source = match;
   } else if (sources.length > 1) {
-    throw new NotionSchemaError(
+    throw new NotionServiceError(
       502,
       ErrorCode.NOTION_ERROR,
       `The database has ${sources.length} data sources. Set NOTION_DATA_SOURCE_ID to one of: ${sources
@@ -335,7 +340,7 @@ export async function fetchContentLibrarySchema(
   );
   const dataSource = dataSourceSchema.safeParse(rawDataSource);
   if (!dataSource.success) {
-    throw new NotionSchemaError(
+    throw new NotionServiceError(
       502,
       ErrorCode.NOTION_ERROR,
       "Notion returned an unexpected data source object.",

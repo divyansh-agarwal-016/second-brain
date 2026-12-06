@@ -120,3 +120,57 @@ export const notionSchemaResponseSchema = z.object({
 });
 
 export type NotionSchemaResponse = z.infer<typeof notionSchemaResponseSchema>;
+
+/**
+ * POST /api/pages: create a new page in the Content Library.
+ *
+ * Select values (type, status, category, nextAction) are option names. Their
+ * validity is checked by the backend against the live Notion options, because
+ * Notion silently adds an unknown option to the database otherwise. Unknown
+ * keys, including `rating`, are rejected: Rating is never set on save.
+ */
+const NOTION_TEXT_MAX = 2000;
+
+const selectValue = z.string().trim().min(1, "required").max(100);
+
+export const createPageRequestSchema = z
+  .object({
+    title: z.string().trim().min(1, "required").max(NOTION_TEXT_MAX),
+    url: z
+      .string()
+      .trim()
+      .min(1, "required")
+      .max(NOTION_TEXT_MAX)
+      .refine((value) => {
+        try {
+          const url = new URL(value);
+          return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname);
+        } catch {
+          return false;
+        }
+      }, "must be a complete http:// or https:// URL"),
+    type: selectValue,
+    status: selectValue,
+    category: selectValue,
+    nextAction: selectValue,
+    whySaved: z
+      .string()
+      .max(NOTION_TEXT_MAX)
+      .optional()
+      .transform((value) => value?.trim() || undefined),
+  })
+  .strict();
+
+export type CreatePageRequest = z.input<typeof createPageRequestSchema>;
+export type ValidatedCreatePageRequest = z.output<typeof createPageRequestSchema>;
+
+export const createPageResponseSchema = z.object({
+  ok: z.literal(true),
+  created: z.literal(true),
+  page: z.object({
+    id: z.string().min(1),
+    url: z.string().min(1),
+  }),
+});
+
+export type CreatePageResponse = z.infer<typeof createPageResponseSchema>;
