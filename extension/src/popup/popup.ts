@@ -1,6 +1,7 @@
 import { browser } from "../compat/browser";
-import { requestStatus } from "../compat/messaging";
-import type { StatusResponse } from "../messages";
+import { requestActivePage, requestStatus } from "../compat/messaging";
+import type { ActivePageResponse, StatusResponse } from "../messages";
+import type { PageSite } from "../page/page-info";
 import { toErrorMessage } from "../utils/errors";
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -10,6 +11,14 @@ function byId<T extends HTMLElement>(id: string): T {
   }
   return element as T;
 }
+
+const pageLoading = byId<HTMLParagraphElement>("page-loading");
+const pageInfo = byId<HTMLDivElement>("page-info");
+const pageTitle = byId<HTMLParagraphElement>("page-title");
+const pageUrl = byId<HTMLParagraphElement>("page-url");
+const pageNote = byId<HTMLParagraphElement>("page-note");
+const pageError = byId<HTMLParagraphElement>("page-error");
+const siteBadge = byId<HTMLElement>("site-badge");
 
 const loadingElement = byId<HTMLParagraphElement>("loading");
 const statusList = byId<HTMLDListElement>("status-list");
@@ -22,6 +31,13 @@ const grantButton = byId<HTMLButtonElement>("grant");
 const settingsButton = byId<HTMLButtonElement>("open-settings");
 
 type BadgeState = "neutral" | "ok" | "warn" | "error";
+
+const SITE_LABELS: Record<PageSite, string> = {
+  youtube: "YouTube",
+  medium: "Medium",
+  substack: "Substack",
+  generic: "Web page",
+};
 
 let pendingOriginPattern: string | null = null;
 
@@ -44,6 +60,47 @@ function renderDetails(messages: string[]): void {
   }
 
   detailsElement.hidden = messages.length === 0;
+}
+
+function renderPage(response: ActivePageResponse): void {
+  pageLoading.hidden = true;
+  pageError.hidden = true;
+  pageError.textContent = "";
+
+  if (!response.ok) {
+    pageInfo.hidden = true;
+    pageError.hidden = false;
+    pageError.textContent = response.error.message;
+    return;
+  }
+
+  const { page } = response;
+  pageInfo.hidden = false;
+  pageTitle.textContent = page.title;
+  pageUrl.textContent = page.url;
+
+  if (page.supported && page.site) {
+    setBadge(
+      siteBadge,
+      SITE_LABELS[page.site],
+      page.site === "generic" ? "neutral" : "ok",
+    );
+    siteBadge.hidden = false;
+    pageNote.hidden = true;
+    pageNote.textContent = "";
+  } else {
+    siteBadge.hidden = true;
+    pageNote.hidden = false;
+    pageNote.textContent =
+      page.unsupportedReason ?? "This page cannot be saved.";
+  }
+}
+
+function renderPageError(message: string): void {
+  pageLoading.hidden = true;
+  pageInfo.hidden = true;
+  pageError.hidden = false;
+  pageError.textContent = message;
 }
 
 function renderFailure(message: string): void {
@@ -103,10 +160,27 @@ async function refresh(): Promise<void> {
   detailsElement.hidden = true;
   grantButton.hidden = true;
   pendingOriginPattern = null;
+
+  pageLoading.hidden = false;
+  pageInfo.hidden = true;
+  pageError.hidden = true;
+  siteBadge.hidden = true;
+  pageNote.hidden = true;
+
   retryButton.disabled = true;
 
   try {
-    render(await requestStatus());
+    const [statusResponse, pageResponse] = await Promise.all([
+      requestStatus(),
+      requestActivePage(),
+    ]);
+
+    render(statusResponse);
+    renderPage(pageResponse);
+  } catch (error) {
+    const message = toErrorMessage(error);
+    render({ ok: false, error: `Could not refresh the popup: ${message}` });
+    renderPageError(`Could not read the active page: ${message}`);
   } finally {
     retryButton.disabled = false;
   }

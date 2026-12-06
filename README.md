@@ -3,14 +3,18 @@
 One Chrome/Firefox extension and one Express API for saving pages into an
 existing Notion database called **Content Library**.
 
-**Current status: Phase 1 implementation complete and smoke-tested in headless
-Chrome and Firefox. Please do one manual developer-mode check in your own
-browsers — see [Phase 1 acceptance](#phase-1-acceptance).**
+**Current status: Phase 2 implementation complete. Phase 1 and Phase 2 were both
+smoke-tested in headless Chrome and Firefox. Please do one manual
+developer-mode check in your own browsers — see
+[Phase 1 acceptance](#phase-1-acceptance) and
+[Phase 2 acceptance](#phase-2-acceptance).**
 
-The extension does not write to Notion yet. Phase 1 is the shared foundation:
+The extension does not write to Notion yet. Phase 1 built the shared foundation:
 the monorepo, the two builds, the compatibility layer, token-authenticated
 backend endpoints, the options page, and a popup that reports backend and token
-health.
+health. Phase 2 adds active-tab detection: the popup shows the current page's
+title, URL, hostname, and detected site (YouTube, Medium, Substack, or generic),
+and explains why a page cannot be saved.
 
 ---
 
@@ -43,6 +47,15 @@ Phase 1 request flow:
 popup → background (runtime.sendMessage)
       → permission check → fetch /health and /api/ping
       → status response → popup
+```
+
+Phase 2 request flow:
+
+```
+popup → background (GET_ACTIVE_PAGE)
+      → tabs.query({ active: true, lastFocusedWindow: true })
+      → classify URL/title in page/page-info.ts
+      → page response → popup
 ```
 
 The background listener uses `sendResponse` and returns `true` so Chrome and
@@ -146,7 +159,7 @@ Other commands:
 
 ```bash
 npm run typecheck       # all workspaces
-npm test                # backend tests (Vitest + supertest)
+npm test                # backend + extension tests (Vitest)
 npm run lint:firefox    # web-ext lint --source-dir dist/firefox
 ```
 
@@ -203,8 +216,49 @@ normal browser profile is still worthwhile before you accept Phase 1.
 | Host permission is requested when missing | [ ] | [ ] | Not exercised: the localhost host permission was already granted |
 | `web-ext lint` is clean | n/a | [x] | 0 errors, 0 warnings |
 
-Phase 1 does **not** implement tab detection, metadata extraction, Notion
-writes, preferences, or duplicate detection. Those are Phases 2–5.
+Phase 1 does **not** implement metadata extraction, Notion writes, preferences,
+or duplicate detection. Those are Phases 3–5.
+
+---
+
+## Phase 2: active page detection
+
+When the popup opens it asks the background for the current page. The background
+queries the active tab in the last focused window and classifies it with two pure
+modules:
+
+- `extension/src/page/page-info.ts` — parses and classifies a URL. It recognises
+  `youtube.com`/`youtu.be` and their subdomains as **YouTube**,
+  `medium.com` subdomains as **Medium**, `substack.com` subdomains as
+  **Substack**, and any other `http:`/`https:` page as a generic **Web page**.
+- `extension/src/page/active-page.ts` — turns a tab snapshot into a response,
+  including plain-language reasons for missing tabs and unsupported URLs.
+
+Supported pages show a title, a URL, and a site badge. Unsupported pages (browser
+pages like `chrome://` or `about:`, extension pages, local files, `ftp:`, or a
+tab with no exposed URL) show a short explanation instead. Detection is
+read-only: it does not read page content, does not fetch the page, and does not
+contact the backend or Notion.
+
+Phase 2 adds no new permissions. It uses the existing `tabs` access and the
+`activeTab` grant that the action already has.
+
+### Phase 2 acceptance
+
+| Acceptance item | Chrome | Firefox | Notes |
+| --- | --- | --- | --- |
+| Popup shows the active tab's title and URL | [x] | [x] | Real pages verified over CDP and WebDriver |
+| YouTube page shows the YouTube badge | [ ] | [x] | Firefox: real `https://www.youtube.com/` |
+| Medium page shows the Medium badge | [ ] | [x] | Firefox: real `https://medium.com/` |
+| Substack page shows the Substack badge | [ ] | [x] | Firefox: real `https://substack.com/` |
+| Generic blog shows the Web page badge | [x] | [x] | Chrome local page; Firefox `overreacted.io` |
+| Browser/extension/local page shows a clear reason | [x] | [x] | Chrome `chrome://version`; Firefox `about:blank` |
+| URL classification and response building | [x] | [x] | 37 unit tests across both packages |
+
+Chrome's `activeTab` grant only applies after a real toolbar click. Automated
+Chrome runs therefore verified detection on host-permitted pages (a localhost
+test page) rather than by clicking the toolbar. The popup code and background
+query are identical in both browsers.
 
 ---
 
@@ -221,7 +275,7 @@ that was actually tested. `n/a` means the feature is not implemented yet.
 | Backend requests | [x] | [x] | `/health` and `/api/ping` from the popup |
 | Host permission prompt | [ ] | [ ] | Not exercised; permission was already granted |
 | Error handling / plain-language errors | [x] | [x] | 401 and no-token states tested |
-| Active tab detection | n/a | n/a | Phase 2 |
+| Active tab detection | [x] | [x] | Phase 2; title, URL, hostname, site |
 | Metadata extraction | n/a | n/a | Phase 3 |
 | Notion save | n/a | n/a | Phase 4 |
 | Duplicate detection | n/a | n/a | Phase 5 |
@@ -281,10 +335,16 @@ client.
 │       ├── compat/browser.ts
 │       ├── compat/messaging.ts
 │       ├── options/
+│       ├── page/
+│       │   ├── active-page.ts
+│       │   └── page-info.ts
 │       ├── popup/
 │       ├── storage/settings.ts
 │       ├── utils/errors.ts
 │       └── messages.ts
+├── extension/tests/
+│   ├── active-page.test.ts
+│   └── page-info.test.ts
 ├── shared/src/index.ts
 ├── scripts/build.mjs
 ├── dist/                  # generated, gitignored
@@ -301,14 +361,17 @@ Run on 6 December 2026:
 
 - [x] `npm install` — 475 packages, no install failures
 - [x] `npm run typecheck` — all three workspaces pass
-- [x] `npm test` — 5/5 backend tests pass
+- [x] `npm test` — 5 backend + 32 extension tests (37 total) pass
 - [x] `npm run build` — `dist/chrome` and `dist/firefox` built
 - [x] `npm run lint:firefox` — 0 errors, 0 warnings
 - [x] Chrome 158 (Chrome for Testing, headless) — unpacked extension loaded; options save, popup health, valid/invalid token, and no-settings states verified over CDP
 - [x] Firefox 161 (headless) — temporary add-on installed via WebDriver; same options → background → backend → popup flow verified
 - [x] Real backend requests from both browser popups — `/health` and `/api/ping`
+- [x] Phase 2 Chrome — popup rendered a real localhost page's title, URL, and **Web page** badge; `chrome://version` produced the unsupported-page message
+- [x] Phase 2 Firefox — real `youtube.com`, `medium.com`, `substack.com`, and `overreacted.io` pages each showed the correct site badge, title, and URL; `about:blank` showed the browser-page message
+- [ ] Phase 2 Chrome YouTube/Medium/Substack — not exercised; those hosts need an `activeTab` grant that automation cannot trigger
 - [ ] Host-permission prompt path — not exercised; the localhost permission was granted at install in both browsers
-- [ ] Manual developer-mode load in a normal desktop profile — recommended before accepting Phase 1
+- [ ] Manual developer-mode load in a normal desktop profile — recommended before accepting Phase 2
 
 Raw HTTP checks against the backend:
 
@@ -333,21 +396,21 @@ POST /api/ping (bad JSON)            400 {"ok":false,"error":{"code":"VALIDATION
 - CORS is open, but every `/api/*` route is token-gated.
 - Host permissions are requested for the backend origin only. The popup does not
   request access to every site.
-- `activeTab` and `scripting` are declared now for Phase 2 but are unused in
-  Phase 1.
+- `activeTab` and `scripting` are declared. Phase 2 uses the active-tab access to
+  read the current tab's URL and title; `scripting` is reserved for Phase 3
+  metadata extraction.
 
 ---
 
 ## Deliberately not built yet
 
-Phases 2–7 remain:
+Phases 3–7 remain:
 
-1. Active-tab URL/title extraction.
-2. Site extractors (YouTube, Medium, Substack, generic) and fixtures.
-3. Notion schema fetch, select validation, page creation, and backend tests.
-4. Preferences, duplicate warning, saved/error states.
-5. Full Chrome/Firefox compatibility pass.
-6. Packaging (ZIP), README finalization, and fresh-clone verification.
+1. Site extractors (YouTube, Medium, Substack, generic) and fixtures.
+2. Notion schema fetch, select validation, page creation, and backend tests.
+3. Preferences, duplicate warning, saved/error states.
+4. Full Chrome/Firefox compatibility pass.
+5. Packaging (ZIP), README finalization, and fresh-clone verification.
 
 No PostgreSQL, Redis, AI summaries, auto-categorization, search, reading
 progress, recommendations, or quick-save will be added.

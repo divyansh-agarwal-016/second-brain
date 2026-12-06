@@ -81,6 +81,44 @@ h2 {
   background: var(--surface);
 }
 
+.panel + .panel {
+  margin-top: 12px;
+}
+
+.page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.page-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.page-url {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.page-note {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--warn-text);
+}
+
+.page-error {
+  margin: 0;
+  font-size: 13px;
+  color: var(--error-text);
+}
+
 .status-list {
   display: grid;
   gap: 8px;

@@ -14,6 +14,25 @@
     </header>
 
     <main>
+      <section class="panel" aria-labelledby="page-heading">
+        <h2 id="page-heading">Current page</h2>
+
+        <p id="page-loading" class="muted" aria-live="polite">
+          Reading the active tab…
+        </p>
+
+        <div id="page-info" hidden>
+          <div class="page-head">
+            <p id="page-title" class="page-title"></p>
+            <span id="site-badge" class="badge" data-state="neutral" hidden></span>
+          </div>
+          <p id="page-url" class="page-url"></p>
+          <p id="page-note" class="page-note" hidden></p>
+        </div>
+
+        <p id="page-error" class="page-error" role="status" hidden></p>
+      </section>
+
       <section class="panel" aria-labelledby="connection-heading">
         <h2 id="connection-heading">Connection</h2>
 
@@ -43,8 +62,8 @@
       </section>
 
       <p class="note muted">
-        Phase 1 checks the connection only. Page capture arrives in the next
-        phase.
+        Phase 2 detects the active page. Metadata and saving to Notion arrive in
+        later phases.
       </p>
     </main>
 

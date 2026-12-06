@@ -1,4 +1,9 @@
-import type { GetStatusRequest, StatusResponse } from "../messages";
+import type {
+  ActivePageResponse,
+  GetActivePageRequest,
+  GetStatusRequest,
+  StatusResponse,
+} from "../messages";
 import { toErrorMessage } from "../utils/errors";
 import { browser } from "./browser";
 
@@ -28,6 +33,37 @@ export async function requestStatus(): Promise<StatusResponse> {
     return {
       ok: false,
       error: `Could not reach the background script: ${toErrorMessage(error)}`,
+    };
+  }
+}
+
+export async function requestActivePage(): Promise<ActivePageResponse> {
+  const request: GetActivePageRequest = { type: "GET_ACTIVE_PAGE" };
+
+  try {
+    const response = (await browser.runtime.sendMessage(request)) as
+      | ActivePageResponse
+      | undefined;
+
+    if (!response) {
+      return {
+        ok: false,
+        error: {
+          code: "UNKNOWN",
+          message:
+            "The background script did not respond. Reload the extension and try again.",
+        },
+      };
+    }
+
+    return response;
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: "UNKNOWN",
+        message: `Could not reach the background script: ${toErrorMessage(error)}`,
+      },
     };
   }
 }

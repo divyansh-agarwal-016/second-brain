@@ -5,7 +5,10 @@ import {
   type HealthResponse,
 } from "@sbc/shared";
 import { browser } from "../compat/browser";
+import { buildActivePageResponse } from "../page/active-page";
 import type {
+  ActivePageResponse,
+  GetActivePageRequest,
   GetStatusRequest,
   StatusPayload,
   StatusResponse,
@@ -174,7 +177,52 @@ function isGetStatusRequest(message: unknown): message is GetStatusRequest {
   );
 }
 
+function isGetActivePageRequest(
+  message: unknown,
+): message is GetActivePageRequest {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    (message as { type?: unknown }).type === "GET_ACTIVE_PAGE"
+  );
+}
+
+async function getActivePageResponse(): Promise<ActivePageResponse> {
+  try {
+    const tabs = await browser.tabs.query({
+      active: true,
+      lastFocusedWindow: true,
+    });
+
+    return buildActivePageResponse(tabs[0]);
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: "UNKNOWN",
+        message: `Could not read the active tab: ${toErrorMessage(error)}`,
+      },
+    };
+  }
+}
+
 browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (isGetActivePageRequest(message)) {
+    void getActivePageResponse()
+      .then((response) => sendResponse(response))
+      .catch((error: unknown) =>
+        sendResponse({
+          ok: false,
+          error: {
+            code: "UNKNOWN",
+            message: toErrorMessage(error),
+          },
+        } satisfies ActivePageResponse),
+      );
+
+    return true;
+  }
+
   if (!isGetStatusRequest(message)) {
     return false;
   }

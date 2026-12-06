@@ -15,7 +15,7 @@
     "dev:backend": "npm run dev -w @sbc/backend",
     "start:backend": "npm run start -w @sbc/backend",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test -w @sbc/backend",
+    "test": "npm run test --workspaces --if-present",
     "lint:firefox": "web-ext lint --source-dir dist/firefox"
   },
   "devDependencies": {
