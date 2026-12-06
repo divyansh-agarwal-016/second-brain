@@ -1,5 +1,6 @@
 import type { CreatePageRequest } from "@sbc/shared";
 import type { BackendErrorCode, NotionSchema, SavePageResult } from "../messages";
+import type { Preferences } from "../storage/preferences";
 import { validateReview } from "./review-form";
 
 /**
@@ -56,16 +57,25 @@ export function choiceOptionsFromSchema(schema: NotionSchema): OptionsResult {
 }
 
 /**
- * Starting values: the extractor's suggested type and "Later" for Status,
- * each only if Notion actually has that option. Category and Next Action
- * start empty; nothing is substituted.
+ * Starting values, each used only if Notion currently has that option:
+ * - Type: the remembered Type, else the extractor's suggestion, else empty.
+ * - Status: "Later" (never remembered).
+ * - Category and Next Action: the remembered choice, else empty.
+ * An obsolete preference is ignored; nothing is substituted for it.
  */
-export function defaultChoices(options: ChoiceOptions, suggestedType: string | null): ChoiceValues {
+export function defaultChoices(
+  options: ChoiceOptions,
+  suggestedType: string | null,
+  preferences: Preferences = {},
+): ChoiceValues {
+  const valid = (value: string | null | undefined, list: string[]) =>
+    value && list.includes(value) ? value : "";
+
   return {
-    type: suggestedType && options.type.includes(suggestedType) ? suggestedType : "",
-    status: options.status.includes(DEFAULT_STATUS) ? DEFAULT_STATUS : "",
-    category: "",
-    nextAction: "",
+    type: valid(preferences.type, options.type) || valid(suggestedType, options.type),
+    status: valid(DEFAULT_STATUS, options.status),
+    category: valid(preferences.category, options.category),
+    nextAction: valid(preferences.nextAction, options.nextAction),
   };
 }
 

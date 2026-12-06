@@ -372,3 +372,45 @@ describe("createSaveController", () => {
     expect(controller.state.kind).toBe("idle");
   });
 });
+
+describe("defaultChoices with remembered preferences", () => {
+  it("restores remembered Type, Category and Next Action", () => {
+    expect(
+      defaultChoices(OPTIONS, "Blog", {
+        type: "Paper",
+        category: "Non-Tech",
+        nextAction: "Notes in Obsidian",
+      }),
+    ).toEqual({ type: "Paper", status: "Later", category: "Non-Tech", nextAction: "Notes in Obsidian" });
+  });
+
+  it("prefers the remembered Type over the extractor's suggestion", () => {
+    expect(defaultChoices(OPTIONS, "Video", { type: "Book" }).type).toBe("Book");
+  });
+
+  it("falls back to the suggestion when the remembered Type no longer exists", () => {
+    expect(defaultChoices(OPTIONS, "Video", { type: "Tutorial" }).type).toBe("Video");
+  });
+
+  it("leaves Type empty when neither the preference nor the suggestion exists", () => {
+    expect(defaultChoices(OPTIONS, "Shorts", { type: "Tutorial" }).type).toBe("");
+  });
+
+  it("ignores obsolete Category and Next Action preferences without substituting", () => {
+    const defaults = defaultChoices(OPTIONS, "Blog", { category: "Science", nextAction: "Skim" });
+
+    expect(defaults.category).toBe("");
+    expect(defaults.nextAction).toBe("");
+  });
+
+  it("keeps Status at Later regardless of anything remembered", () => {
+    const remembered = { type: "Blog", status: "Done" } as unknown as Record<string, string>;
+
+    expect(defaultChoices(OPTIONS, "Blog", remembered).status).toBe("Later");
+    expect(defaultChoices({ ...OPTIONS, status: ["Current"] }, "Blog", remembered).status).toBe("");
+  });
+
+  it("matches option names exactly", () => {
+    expect(defaultChoices(OPTIONS, null, { category: "tech" }).category).toBe("");
+  });
+});

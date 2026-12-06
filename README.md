@@ -424,6 +424,19 @@ The logic lives in `extension/src/popup/save-form.ts` (options, defaults,
 request, save state) and `extension/src/background/notion-api.ts` (backend
 calls and error mapping). Both are unit-tested with the backend mocked.
 
+### Remembered choices (Phase 5)
+
+The popup remembers the last **Type**, **Category** and **Next Action** you
+chose, in this browser's `storage.local` under its own `preferences` key
+(`extension/src/storage/preferences.ts`). A choice is remembered when you
+change that dropdown, and restored the next time the popup opens, but only if
+Notion still has that option; an obsolete one is ignored and nothing is
+substituted. A remembered Type takes priority over the extractor's suggestion.
+Status is not remembered (it starts at "Later"), Why Saved? always starts
+empty, and nothing is sent to the backend or Notion. **Reset preferences**
+forgets all three and returns the form to its defaults, without touching the
+backend URL or API token. Chrome and Firefox each keep their own preferences.
+
 ---
 
 ## Compatibility checklist
@@ -444,7 +457,7 @@ that was actually tested. `n/a` means the feature is not implemented yet.
 | Editable review form | [ ] | [ ] | Phase 3; not yet tested by hand |
 | Notion save | [ ] | [ ] | Phase 4; backend save verified against real Notion, popup save not yet tested by hand |
 | Duplicate detection | n/a | n/a | Phase 5 |
-| Preference persistence | n/a | n/a | Phase 5 |
+| Preference persistence | [ ] | [ ] | Phase 5; not yet tested by hand |
 
 ---
 

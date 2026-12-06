@@ -201,6 +201,13 @@ button.small {
   font-size: 12px;
 }
 
+.preferences-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .save-actions {
   display: flex;
   flex-wrap: wrap;

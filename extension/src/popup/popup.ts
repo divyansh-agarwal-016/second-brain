@@ -14,6 +14,13 @@ import type {
 } from "../messages";
 import type { PageMetadata } from "../extractors/types";
 import type { PageSite } from "../page/page-info";
+import {
+  getPreferences,
+  resetPreferences,
+  savePreference,
+  type PreferenceField,
+  type Preferences,
+} from "../storage/preferences";
 import { toErrorMessage } from "../utils/errors";
 import {
   reviewValuesFromMetadata,
@@ -71,6 +78,8 @@ const whySavedInput = byId<HTMLTextAreaElement>("field-why-saved");
 const whySavedError = byId<HTMLParagraphElement>("field-why-saved-error");
 const optionsStatus = byId<HTMLParagraphElement>("options-status");
 const reloadOptionsButton = byId<HTMLButtonElement>("reload-options");
+const resetPreferencesButton = byId<HTMLButtonElement>("reset-preferences");
+const preferencesStatus = byId<HTMLSpanElement>("preferences-status");
 const saveButton = byId<HTMLButtonElement>("save-button");
 const saveResetButton = byId<HTMLButtonElement>("save-reset");
 const saveResult = byId<HTMLDivElement>("save-result");
@@ -203,6 +212,8 @@ let suggestedType: string | null = null;
 /** Live options, or null while loading or after a failure. */
 let choiceOptions: ChoiceOptions | null = null;
 let lastSchemaResult: NotionSchemaResult | null = null;
+/** Remembered Type, Category and Next Action from storage.local. */
+let preferences: Preferences = {};
 let optionsRequest = 0;
 
 function setPlaceholder(select: HTMLSelectElement, text: string): void {
@@ -240,8 +251,18 @@ function readChoices(): ChoiceValues {
 }
 
 function updateTypeHint(): void {
+  const remembered =
+    choiceOptions && preferences.type && choiceOptions.type.includes(preferences.type)
+      ? preferences.type
+      : null;
+
   if (!choiceOptions) {
     typeHint.textContent = "";
+  } else if (remembered) {
+    typeHint.textContent =
+      suggestedType && suggestedType !== remembered && choiceOptions.type.includes(suggestedType)
+        ? `Your last choice. The page looks like a ${suggestedType}.`
+        : "Your last choice.";
   } else if (suggestedType && choiceOptions.type.includes(suggestedType)) {
     typeHint.textContent = `Suggested from the page: ${suggestedType}.`;
   } else if (suggestedType) {
@@ -271,7 +292,7 @@ function renderChoices(kept: ChoiceValues | null): void {
     const options = result.ok ? choiceOptionsFromSchema(result.schema) : null;
 
     if (options?.ok) {
-      const defaults = defaultChoices(options.options, suggestedType);
+      const defaults = defaultChoices(options.options, suggestedType, preferences);
       const values = kept ? mergeChoices(kept, options.options, defaults) : defaults;
       choiceOptions = options.options;
       for (const { field } of CHOICE_FIELDS) {
@@ -305,10 +326,12 @@ async function loadOptions(keepChoices: boolean): Promise<void> {
   lastSchemaResult = null;
   renderChoices(null);
 
-  const result = await requestNotionSchema();
+  // Preferences are read with the options, so defaults can use both.
+  const [result, stored] = await Promise.all([requestNotionSchema(), getPreferences()]);
   if (request !== optionsRequest) {
     return; // A newer load started.
   }
+  preferences = stored;
   lastSchemaResult = result;
   renderChoices(kept);
 }
@@ -348,6 +371,7 @@ function setFormLocked(locked: boolean): void {
     select.disabled = locked || !choiceOptions;
   }
   reloadOptionsButton.disabled = locked;
+  resetPreferencesButton.disabled = locked;
   retryButton.disabled = locked;
 }
 
@@ -552,6 +576,7 @@ async function refresh(): Promise<void> {
   pageNote.hidden = true;
   hideMetadata();
   saveController.reset();
+  preferencesStatus.textContent = "";
 
   retryButton.disabled = true;
 
@@ -629,6 +654,44 @@ reviewForm.addEventListener("submit", (event) => {
 for (const { field } of CHOICE_FIELDS) {
   CHOICE_ELEMENTS[field][0].addEventListener("change", () => showChoiceError(field, undefined));
 }
+
+// Remember Type, Category and Next Action when the user changes them. The
+// change event fires only for the user's own choices, never when the popup
+// fills the form, so restored values and defaults are not written back.
+const REMEMBERED_FIELDS: ReadonlyArray<[PreferenceField, HTMLSelectElement]> = [
+  ["type", typeSelect],
+  ["category", categorySelect],
+  ["nextAction", nextActionSelect],
+];
+
+for (const [field, select] of REMEMBERED_FIELDS) {
+  select.addEventListener("change", () => {
+    const value = select.value;
+    if (value) {
+      preferences = { ...preferences, [field]: value };
+    } else {
+      const { [field]: _forgotten, ...rest } = preferences;
+      preferences = rest;
+    }
+    preferencesStatus.textContent = "";
+    // A storage failure only means the choice is not remembered.
+    void savePreference(field, value);
+  });
+}
+
+resetPreferencesButton.addEventListener("click", () => {
+  void (async () => {
+    const cleared = await resetPreferences();
+    preferences = {};
+    // Back to the defaults: suggested Type, Later, empty Category and Next Action.
+    if (lastSchemaResult) {
+      renderChoices(null);
+    }
+    preferencesStatus.textContent = cleared
+      ? "Preferences reset."
+      : "Could not reset preferences in browser storage.";
+  })();
+});
 
 whySavedInput.addEventListener("input", () => {
   whySavedError.hidden = true;
