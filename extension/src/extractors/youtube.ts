@@ -115,6 +115,32 @@ function parseCanonical(snapshot: PageSnapshot): YouTubeUrlInfo | null {
   }
 }
 
+function isPlaylistPath(pageUrl: string): boolean {
+  try {
+    return new URL(pageUrl).pathname.replace(/\/+$/, "") === "/playlist";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Videos and other pages: the channel, then the site name, then "YouTube".
+ *
+ * Playlists: only the owner the collector read from the visible playlist
+ * header on a /playlist page. Any other channel name on the page belongs to a
+ * video (a hidden watch page, the miniplayer, a list entry), so with no header
+ * owner the publication is left empty rather than guessed.
+ */
+function publicationFor(snapshot: PageSnapshot, info: YouTubeUrlInfo): string | null {
+  const channel = cleanText(snapshot.youtube.channelName, TITLE_MAX_LENGTH);
+
+  if (info.kind === "playlist") {
+    return isPlaylistPath(snapshot.url) ? channel : null;
+  }
+
+  return channel ?? metaText(snapshot, "og:site_name") ?? "YouTube";
+}
+
 function thumbnailFor(
   snapshot: PageSnapshot,
   info: YouTubeUrlInfo,
@@ -202,10 +228,7 @@ export const youtubeExtractor: Extractor = {
       : firstText(pageTitle.clean, liveTitle);
 
     let thumbnailUrl = thumbnailFor(snapshot, info, context.activeUrl, headIsCurrent);
-    let publication =
-      cleanText(snapshot.youtube.channelName, TITLE_MAX_LENGTH) ??
-      metaText(snapshot, "og:site_name") ??
-      "YouTube";
+    let publication = publicationFor(snapshot, info);
 
     let confirmedByOEmbed = false;
     if (info.videoId && (!consistent || !title)) {

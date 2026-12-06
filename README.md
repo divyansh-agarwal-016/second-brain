@@ -3,18 +3,21 @@
 One Chrome/Firefox extension and one Express API for saving pages into an
 existing Notion database called **Content Library**.
 
-**Current status: Phase 2 implementation complete. Phase 1 and Phase 2 were both
-smoke-tested in headless Chrome and Firefox. Please do one manual
-developer-mode check in your own browsers — see
-[Phase 1 acceptance](#phase-1-acceptance) and
-[Phase 2 acceptance](#phase-2-acceptance).**
+**Current status: Phase 3 (metadata extraction) implemented, pending final
+manual checks — see [Phase 3 acceptance](#phase-3-acceptance). Phases 1 and 2
+are complete. Notion saving (Phase 4) has not started.**
 
-The extension does not write to Notion yet. Phase 1 built the shared foundation:
-the monorepo, the two builds, the compatibility layer, token-authenticated
-backend endpoints, the options page, and a popup that reports backend and token
-health. Phase 2 adds active-tab detection: the popup shows the current page's
-title, URL, hostname, and detected site (YouTube, Medium, Substack, or generic),
-and explains why a page cannot be saved.
+The extension does not write to Notion yet.
+
+- **Phase 1** built the shared foundation: the monorepo, the two builds, the
+  compatibility layer, token-authenticated backend endpoints, the options page,
+  and a popup that reports backend and token health.
+- **Phase 2** added active-tab detection: the popup shows the current page's
+  title, URL and detected site, and explains why a page cannot be saved.
+- **Phase 3** reads the page itself. Site extractors for YouTube, Medium,
+  Substack and generic blogs produce a title, clean URL, suggested type,
+  description and publication. The popup shows them in an editable review form.
+  Edits live only while the popup is open; nothing is saved yet.
 
 ---
 
@@ -37,7 +40,7 @@ Browser-specific knowledge is confined to:
 
 - `extension/manifests/manifest.chrome.json`
 - `extension/manifests/manifest.firefox.json`
-- `extension/src/compat/` (the namespace and messaging wrappers)
+- `extension/src/compat/` (the namespace, messaging and script-injection wrappers)
 
 There is no `if (isFirefox)` branch anywhere in the application code.
 
@@ -57,6 +60,23 @@ popup → background (GET_ACTIVE_PAGE)
       → classify URL/title in page/page-info.ts
       → page response → popup
 ```
+
+Phase 3 request flow:
+
+```
+popup → background (GET_PAGE_METADATA)
+      → tabs.query → classify URL (unsupported pages stop here, nothing injected)
+      → scripting.executeScript(collectPageSnapshot)   top frame, isolated world
+      → parsePageSnapshot (untrusted input) + same-document check
+            └─ on refusal, error or bad data: snapshot built from the tab's title/URL
+      → selectExtractor(url).extract()   youtube | medium | substack | generic
+            └─ YouTube page data looks stale → backend GET /api/youtube/oembed
+      → { metadata, extractor, snapshotSource } → popup review form
+```
+
+The popup sends `GET_STATUS`, `GET_ACTIVE_PAGE` and `GET_PAGE_METADATA` in
+parallel, so the tab's title and URL appear at once and the extracted details
+replace them when ready.
 
 The background listener uses `sendResponse` and returns `true` so Chrome and
 Firefox both keep the message channel open. The sender uses the promise form of
@@ -272,6 +292,101 @@ query are identical in both browsers.
 
 ---
 
+## Phase 3: metadata extraction
+
+### What is extracted
+
+Every extractor returns the same shape (`extension/src/extractors/types.ts`):
+
+| Field | Notes |
+| --- | --- |
+| `title` | Site suffixes such as " - YouTube" and YouTube's "(3)" notification count removed; max 300 characters |
+| `url` | Normalised: `utm_*`, `si`, `fbclid` and `gclid` removed; `v`, `list`, `t` and the fragment kept. Canonical links are used only when they stay on the same site |
+| `type` | Suggested `Video`, `Course`, `Blog` or `Podcast`, or `null` when it cannot be told reliably |
+| `description` | From Open Graph, Twitter, meta description or Schema.org; max 1,000 characters |
+| `publication` | Channel, publication or site name. For a YouTube playlist, only the owner shown in the playlist header; empty if that cannot be read |
+| `thumbnailUrl` | Extracted but not shown yet |
+| `warning` | Set when the details may be unreliable |
+
+| Extractor | Matches | Type rules |
+| --- | --- | --- |
+| `youtube` | `youtube.com`, its subdomains, `youtu.be` | `watch?v=` (also with `&list=`) → Video; `/playlist?list=` → Course; `/podcasts` or clear podcast markers → Podcast. A playlist with "podcast" only in its title stays Course. Channel, search and home pages → `null` |
+| `medium` | `medium.com` and subdomains | Blog |
+| `substack` | `substack.com` and subdomains | Blog; publication from `og:site_name`, then publisher, then the subdomain |
+| `generic` | Everything else (fallback) | Blog |
+
+Medium and Substack publications on custom domains use the generic extractor.
+YouTube Shorts are out of scope.
+
+### How the page is read
+
+`collect-page-snapshot.ts` is a self-contained function that
+`scripting.executeScript` serialises and runs in the tab's top frame, in the
+extension's isolated world, using the `activeTab` grant from the toolbar click.
+It collects the document title, meta tags, the canonical link, JSON-LD and
+microdata (kept as separate nodes so a site's WebSite or Organization data never
+replaces the article's), and a few YouTube elements.
+
+The background treats the result as untrusted: `validate-snapshot.ts` checks
+every field's type, caps sizes, and discards the snapshot if it describes a
+different page than the tab. Restricted pages (such as extension stores),
+injection errors and bad results all fall back to the tab's title and URL, and
+the popup says so.
+
+### YouTube in-page navigation
+
+YouTube changes videos without reloading, so its `<head>` metadata can still
+describe the previous video. The YouTube extractor compares the visible heading,
+`document.title` and `og:title`, and checks whether the canonical link names a
+different video. If they disagree it drops the head data, uses the current title
+and asks the backend's `/api/youtube/oembed` route for the video's details. If
+that is unavailable, the popup shows a warning to check the title. The extension
+never contacts YouTube itself.
+
+### Review form
+
+The popup shows the extracted details as a form:
+
+- **Title**, **URL** and **Type** are editable. Title and URL are checked as you
+  type (required; URL must be `http://` or `https://`). Type is a choice of
+  Video, Course, Blog, Podcast or Not set, pre-selected from the suggestion.
+- **Publication** and **Description** are shown read-only when available.
+- Edits are kept only while the popup is open. Pressing Enter does not reload
+  the popup. Saving arrives in Phase 4.
+
+Unsupported pages keep the Phase 2 explanation and show no form.
+
+### Permissions
+
+Phase 3 adds `scripting`, used only with the `activeTab` grant. Neither browser
+gets access to all sites: the only required host permissions are for the
+backend on `localhost:3000`/`127.0.0.1:3000`, plus optional ones for a custom
+backend URL.
+
+### Phase 3 acceptance
+
+**Manual** means tested by hand in a normal browser profile. **Automated** means
+covered by the Vitest suite, which uses fixture snapshots and mocked browser APIs
+and makes no network requests.
+
+| Acceptance item | Chrome | Firefox | Automated | Notes |
+| --- | --- | --- | --- | --- |
+| Extension loads, backend connected, token valid | [x] | [x] | yes | Manual |
+| Unsupported pages show a reason and no form | [x] | [x] | yes | Manual |
+| YouTube video: title, URL, type Video | [x] | [x] | yes | Manual |
+| YouTube in-page navigation A → B shows B | [x] | [x] | yes | Manual |
+| Medium article → Blog | [ ] | [x] | yes | Manual in Firefox |
+| Substack post → Blog with publication | [ ] | [ ] | yes | Not yet tested by hand |
+| Personal/engineering blog → Blog | [ ] | [ ] | yes | Not yet tested by hand |
+| YouTube playlist page → Course | [ ] | [ ] | yes | Not yet tested by hand |
+| `watch?v=…&list=…` → Video, `list` kept | [ ] | [ ] | yes | Not yet tested by hand |
+| Tracking parameters removed from URL | [ ] | [ ] | yes | Not yet tested by hand |
+| Editable Title/URL/Type; Publication and Description shown | [ ] | [ ] | logic and markup only | New; no DOM test environment |
+| Stale YouTube page with backend down shows a warning | [ ] | [ ] | yes | Optional |
+| Restricted page falls back to tab title and URL | [ ] | [ ] | yes | Optional |
+
+---
+
 ## Compatibility checklist
 
 This checklist is maintained across phases. A row is checked only for a browser
@@ -286,7 +401,8 @@ that was actually tested. `n/a` means the feature is not implemented yet.
 | Host permission prompt | [ ] | [ ] | Not exercised; permission was already granted |
 | Error handling / plain-language errors | [x] | [x] | 401 and no-token states tested |
 | Active tab detection | [x] | [x] | Phase 2; title, URL, hostname, site |
-| Metadata extraction | n/a | n/a | Phase 3 |
+| Metadata extraction | [x] | [x] | Phase 3; manual for YouTube and unsupported pages in both, Medium in Firefox |
+| Editable review form | [ ] | [ ] | Phase 3; not yet tested by hand |
 | Notion save | n/a | n/a | Phase 4 |
 | Duplicate detection | n/a | n/a | Phase 5 |
 | Preference persistence | n/a | n/a | Phase 5 |
@@ -301,6 +417,14 @@ All `/api/*` routes require `x-api-token`. `/health` is public.
 | --- | --- | --- |
 | `GET /health` | No | `{ ok, service, version }` |
 | `GET /api/ping` | Yes | `{ ok, authenticated }` |
+| `GET /api/youtube/oembed?url=` | Yes | `{ ok, metadata: { title, thumbnailUrl, authorName, providerName } }` |
+
+`/api/youtube/oembed` accepts only YouTube video URLs (`watch`, `youtu.be`,
+`embed`, `live`; 11-character ID) and rewrites them to a canonical watch URL
+before contacting YouTube's fixed oEmbed endpoint, so it cannot be used to
+fetch arbitrary addresses. The request refuses redirects, times out after 5
+seconds and caps the response size. Bad input returns 400 `VALIDATION`; any
+YouTube failure returns 502 `INTERNAL`.
 
 Errors always use:
 
@@ -329,10 +453,13 @@ client.
 │   │   ├── config/env.ts
 │   │   ├── middleware/auth.ts
 │   │   ├── middleware/error-handler.ts
+│   │   ├── services/youtube-oembed.ts
 │   │   ├── utils/api-error.ts
 │   │   ├── app.ts
 │   │   └── server.ts
-│   └── tests/app.test.ts
+│   └── tests/
+│       ├── app.test.ts
+│       └── youtube-oembed.test.ts
 ├── extension/
 │   ├── assets/
 │   │   ├── icon.svg
@@ -341,20 +468,36 @@ client.
 │   │   ├── manifest.chrome.json
 │   │   └── manifest.firefox.json
 │   └── src/
-│       ├── background/index.ts
-│       ├── compat/browser.ts
-│       ├── compat/messaging.ts
+│       ├── background/
+│       │   ├── index.ts
+│       │   └── youtube-oembed.ts      # backend oEmbed client
+│       ├── compat/
+│       │   ├── browser.ts
+│       │   ├── messaging.ts
+│       │   └── scripting.ts           # executeScript wrapper
+│       ├── extractors/
+│       │   ├── collect-page-snapshot.ts   # runs in the page
+│       │   ├── validate-snapshot.ts
+│       │   ├── registry.ts
+│       │   ├── youtube.ts, medium.ts, substack.ts, generic.ts
+│       │   └── helpers.ts, url.ts, youtube-url.ts, snapshot.ts, types.ts
 │       ├── options/
 │       ├── page/
 │       │   ├── active-page.ts
-│       │   └── page-info.ts
+│       │   ├── page-info.ts
+│       │   └── page-metadata.ts
 │       ├── popup/
+│       │   ├── popup.html, popup.css, popup.ts
+│       │   └── review-form.ts         # review field logic
 │       ├── storage/settings.ts
 │       ├── utils/errors.ts
 │       └── messages.ts
 ├── extension/tests/
+│   ├── fixtures/snapshots.ts
+│   ├── extractors/, background/, compat/, popup/
 │   ├── active-page.test.ts
-│   └── page-info.test.ts
+│   ├── page-info.test.ts
+│   └── page-metadata.test.ts
 ├── shared/
 │   ├── src/
 │   │   ├── constants.ts
@@ -398,6 +541,16 @@ GET  /nope                           404 {"ok":false,"error":{"code":"INTERNAL",
 POST /api/ping (bad JSON)            400 {"ok":false,"error":{"code":"VALIDATION",...}}
 ```
 
+Phase 3, run on 6 December 2026:
+
+- [x] `npm run typecheck` — all three workspaces pass
+- [x] `npm test` — 5 shared + 37 backend + 362 extension tests (404 total) pass
+- [x] `npm run build` — `dist/chrome` and `dist/firefox` built
+- [x] `npm run lint:firefox` — 0 errors, 0 warnings
+- [x] Manual, Chrome and Firefox — loading, backend and token, unsupported pages, YouTube video, YouTube in-page navigation A → B
+- [x] Manual, Firefox — Medium article
+- [ ] Manual — Substack, personal blog, playlist page, `watch?v&list`, tracking-parameter removal, editable review form
+
 ---
 
 ## Security notes
@@ -411,21 +564,25 @@ POST /api/ping (bad JSON)            400 {"ok":false,"error":{"code":"VALIDATION
 - CORS is open, but every `/api/*` route is token-gated.
 - Host permissions are requested for the backend origin only. The popup does not
   request access to every site.
-- `activeTab` is declared and used to read the current tab's URL and title after
-  the action is invoked. Phase 1 and Phase 2 do not request `scripting`; Phase 3
-  will add it if metadata extraction needs it.
+- `activeTab` is declared and used to read the current tab after the action is
+  invoked. Phase 3 adds `scripting` to run the snapshot collector in that tab
+  only; it gives no access to other tabs or sites.
+- Data returned from the page is treated as untrusted and validated before use.
+  The popup writes it with `textContent` and form values, never as HTML.
+- The backend's oEmbed route accepts only YouTube video URLs, so it cannot be
+  used to fetch arbitrary addresses.
 
 ---
 
 ## Deliberately not built yet
 
-Phases 3–7 remain:
+Phases 4–7 remain:
 
-1. Site extractors (YouTube, Medium, Substack, generic) and fixtures.
-2. Notion schema fetch, select validation, page creation, and backend tests.
-3. Preferences, duplicate warning, saved/error states.
-4. Full Chrome/Firefox compatibility pass.
-5. Packaging (ZIP), README finalization, and fresh-clone verification.
+1. Notion schema fetch, select validation, page creation, the save form, and
+   backend tests.
+2. Preferences, duplicate warning, saved/error states.
+3. Full Chrome/Firefox compatibility pass.
+4. Packaging (ZIP), README finalization, and fresh-clone verification.
 
 No PostgreSQL, Redis, AI summaries, auto-categorization, search, reading
 progress, recommendations, or quick-save will be added.

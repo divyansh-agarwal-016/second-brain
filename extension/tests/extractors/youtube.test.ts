@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { STALE_WARNING, youtubeExtractor } from "../../src/extractors/youtube";
+import { createFallbackSnapshot } from "../../src/extractors/snapshot";
 import {
   disableNetwork,
   makeContext,
@@ -257,7 +258,8 @@ describe("youtube extractor: missing metadata", () => {
       type: "Course",
       description: null,
       thumbnailUrl: null,
-      publication: "YouTube",
+      // No playlist owner was found, so nothing is guessed (see "playlist publication").
+      publication: null,
       warning: null,
     });
   });
@@ -607,5 +609,83 @@ describe("youtube extractor: stale SPA metadata, further cases", () => {
 
     const result = await youtubeExtractor.extract(makeContext(snapshot).context);
     expect(result.warning).toBeNull();
+  });
+});
+
+describe("youtube extractor: playlist publication", () => {
+  const PLAYLIST = "https://www.youtube.com/playlist?list=PLsystems20";
+
+  it("uses the playlist owner read from the playlist header", async () => {
+    const result = await youtubeExtractor.extract(
+      makeContext(
+        makeSnapshot(PLAYLIST, {
+          documentTitle: "Systems Design 2.0 - YouTube",
+          meta: { "og:title": "Systems Design 2.0", "og:site_name": "YouTube" },
+          youtube: { liveTitle: "Systems Design 2.0", channelName: "Jordan has no life" },
+        }),
+      ).context,
+    );
+
+    expect(result).toMatchObject({
+      title: "Systems Design 2.0",
+      type: "Course",
+      publication: "Jordan has no life",
+      warning: null,
+    });
+  });
+
+  it("leaves the publication empty instead of falling back to og:site_name", async () => {
+    const result = await youtubeExtractor.extract(
+      makeContext(
+        makeSnapshot(PLAYLIST, {
+          documentTitle: "Systems Design 2.0 - YouTube",
+          meta: { "og:title": "Systems Design 2.0", "og:site_name": "YouTube" },
+        }),
+      ).context,
+    );
+
+    expect(result.publication).toBeNull();
+    expect(result.title).toBe("Systems Design 2.0");
+  });
+
+  it("ignores a channel name collected outside a /playlist page", async () => {
+    // watch?list=… without v is classified as a playlist, but any channel on a
+    // watch page belongs to a video, not to the playlist.
+    const url = "https://www.youtube.com/watch?list=PLsystems20";
+    const result = await youtubeExtractor.extract(
+      makeContext(
+        makeSnapshot(url, {
+          documentTitle: "Some video - YouTube",
+          youtube: { liveTitle: "Some video", channelName: "Video Uploader" },
+        }),
+      ).context,
+    );
+
+    expect(result.type).toBe("Course");
+    expect(result.publication).toBeNull();
+  });
+
+  it("leaves the publication empty when the page could not be read", async () => {
+    const result = await youtubeExtractor.extract(
+      makeContext(createFallbackSnapshot(PLAYLIST, "Systems Design 2.0 - YouTube")).context,
+    );
+
+    expect(result.publication).toBeNull();
+    expect(result.title).toBe("Systems Design 2.0");
+  });
+
+  it("still uses the channel for a video inside a playlist", async () => {
+    const url = `${watchUrl(VIDEO_ID)}&list=PLsystems20`;
+    const result = await youtubeExtractor.extract(
+      makeContext(
+        makeSnapshot(url, {
+          documentTitle: "Some video - YouTube",
+          meta: { "og:title": "Some video" },
+          youtube: { liveTitle: "Some video", channelName: "Video Uploader" },
+        }),
+      ).context,
+    );
+
+    expect(result).toMatchObject({ type: "Video", publication: "Video Uploader" });
   });
 });

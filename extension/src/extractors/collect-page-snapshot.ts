@@ -321,8 +321,65 @@ export function collectPageSnapshot(): PageSnapshot {
     // Ignore pages whose microdata cannot be read.
   }
 
+  // A rendered element, as opposed to one YouTube keeps hidden in the DOM
+  // (inactive pages, the watch page behind the miniplayer).
+  const isVisible = (element: Element): boolean => {
+    const candidate = element as Element & { checkVisibility?: () => boolean };
+    return typeof candidate.checkVisibility === "function"
+      ? candidate.checkVisibility()
+      : element.getClientRects().length > 0;
+  };
+
+  const visibleTextIn = (root: Element, selector: string): string | null => {
+    try {
+      for (const element of Array.from(root.querySelectorAll(selector))) {
+        const text = element.textContent?.replace(/\s+/g, " ").trim();
+        if (text && isVisible(element)) {
+          return text.slice(0, 1_000);
+        }
+      }
+    } catch {
+      // Ignore selectors the page cannot evaluate.
+    }
+    return null;
+  };
+
+  // On a playlist page, read only the visible playlist header. The watch-page
+  // selectors below would otherwise match a previously played video that
+  // YouTube keeps in the DOM (for example behind the miniplayer).
+  const isPlaylistPage = location.pathname.replace(/\/+$/, "") === "/playlist";
+  let playlistHeader: Element | null = null;
+  if (isPlaylistPage) {
+    try {
+      playlistHeader =
+        Array.from(
+          document.querySelectorAll(
+            "ytd-playlist-header-renderer, yt-page-header-renderer, yt-page-header-view-model, ytmusic-responsive-header-renderer, ytmusic-detail-header-renderer",
+          ),
+        ).find(isVisible) ?? null;
+    } catch {
+      playlistHeader = null;
+    }
+  }
+
+  const playlistDetails = (): { title: string | null; owner: string | null } => {
+    if (!playlistHeader) {
+      return { title: null, owner: null };
+    }
+    const owner = visibleTextIn(
+      playlistHeader,
+      'a[href^="/@"], a[href*="youtube.com/@"], a[href*="/channel/"], a[href^="channel/"], a[href^="/c/"], a[href^="/user/"]',
+    );
+    return {
+      title: visibleTextIn(playlistHeader, "h1, #title"),
+      owner: owner ? owner.replace(/^by\s+/i, "").trim() || null : null,
+    };
+  };
+
+  const playlist = isPlaylistPage ? playlistDetails() : null;
+
   const youtube = {
-    liveTitle: firstTextOf([
+    liveTitle: playlist ? playlist.title : firstTextOf([
       "ytd-watch-metadata h1 yt-formatted-string",
       "ytd-watch-metadata #title",
       "ytd-reel-video-renderer[is-active] #title",
@@ -334,7 +391,7 @@ export function collectPageSnapshot(): PageSnapshot {
       "ytmusic-player-bar .title",
       "ytmusic-responsive-header-renderer h1",
     ]),
-    channelName: firstTextOf([
+    channelName: playlist ? playlist.owner : firstTextOf([
       "ytd-watch-metadata #owner #channel-name a",
       "#owner #channel-name a",
       "ytd-video-owner-renderer #channel-name a",

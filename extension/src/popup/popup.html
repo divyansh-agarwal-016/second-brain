@@ -27,10 +27,58 @@
             <span id="site-badge" class="badge" data-state="neutral" hidden></span>
           </div>
           <p id="page-url" class="page-url"></p>
-          <p id="page-type" class="page-type" hidden></p>
           <p id="page-extracting" class="page-type muted" aria-live="polite" hidden>
             Reading page details…
           </p>
+
+          <form id="review-form" class="review" novalidate hidden>
+            <div class="field">
+              <label for="field-title">Title</label>
+              <input
+                id="field-title"
+                name="title"
+                type="text"
+                autocomplete="off"
+                required
+                aria-describedby="field-title-error"
+              />
+              <p id="field-title-error" class="field-error" hidden></p>
+            </div>
+
+            <div class="field">
+              <label for="field-url">URL</label>
+              <input
+                id="field-url"
+                name="url"
+                type="url"
+                inputmode="url"
+                autocomplete="off"
+                spellcheck="false"
+                required
+                aria-describedby="field-url-error"
+              />
+              <p id="field-url-error" class="field-error" hidden></p>
+            </div>
+
+            <div class="field">
+              <label for="field-type">Type</label>
+              <select id="field-type" name="type" aria-describedby="field-type-hint">
+                <option value="">Not set</option>
+              </select>
+              <p id="field-type-hint" class="field-hint"></p>
+            </div>
+
+            <dl class="review-details">
+              <div id="detail-publication-row" class="review-detail" hidden>
+                <dt>Publication</dt>
+                <dd id="detail-publication"></dd>
+              </div>
+              <div id="detail-description-row" class="review-detail" hidden>
+                <dt>Description</dt>
+                <dd id="detail-description" class="review-description"></dd>
+              </div>
+            </dl>
+          </form>
           <p id="page-warning" class="page-note" role="status" hidden></p>
           <p id="page-note" class="page-note" hidden></p>
         </div>
@@ -67,8 +115,8 @@
       </section>
 
       <p class="note muted">
-        Page details are extracted for review. Saving to Notion arrives in a
-        later phase.
+        Review and edit the extracted details. Edits are kept only while this
+        popup is open; saving to Notion arrives in a later phase.
       </p>
     </main>
 

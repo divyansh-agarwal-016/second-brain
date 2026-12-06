@@ -4,7 +4,9 @@ import type { YouTubeOEmbedMetadata } from "@sbc/shared";
  * The type the extension suggests for a saved item. `null` means the page
  * could not be classified reliably; the user should choose the type.
  */
-export type SuggestedType = "Video" | "Course" | "Blog" | "Podcast";
+export const SUGGESTED_TYPES = ["Video", "Course", "Blog", "Podcast"] as const;
+
+export type SuggestedType = (typeof SUGGESTED_TYPES)[number];
 
 /**
  * One schema.org entity found on the page, from either a JSON-LD node or a

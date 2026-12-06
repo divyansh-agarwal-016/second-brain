@@ -9,8 +9,14 @@ import type {
   PageMetadataResponse,
   StatusResponse,
 } from "../messages";
+import { SUGGESTED_TYPES, type PageMetadata } from "../extractors/types";
 import type { PageSite } from "../page/page-info";
 import { toErrorMessage } from "../utils/errors";
+import {
+  reviewValuesFromMetadata,
+  validateReview,
+  type ReviewField,
+} from "./review-form";
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -25,11 +31,22 @@ const pageInfo = byId<HTMLDivElement>("page-info");
 const pageTitle = byId<HTMLParagraphElement>("page-title");
 const pageUrl = byId<HTMLParagraphElement>("page-url");
 const pageNote = byId<HTMLParagraphElement>("page-note");
-const pageType = byId<HTMLParagraphElement>("page-type");
 const pageExtracting = byId<HTMLParagraphElement>("page-extracting");
 const pageWarning = byId<HTMLParagraphElement>("page-warning");
 const pageError = byId<HTMLParagraphElement>("page-error");
 const siteBadge = byId<HTMLElement>("site-badge");
+
+const reviewForm = byId<HTMLFormElement>("review-form");
+const titleInput = byId<HTMLInputElement>("field-title");
+const titleError = byId<HTMLParagraphElement>("field-title-error");
+const urlInput = byId<HTMLInputElement>("field-url");
+const urlError = byId<HTMLParagraphElement>("field-url-error");
+const typeSelect = byId<HTMLSelectElement>("field-type");
+const typeHint = byId<HTMLParagraphElement>("field-type-hint");
+const publicationRow = byId<HTMLDivElement>("detail-publication-row");
+const publicationValue = byId<HTMLElement>("detail-publication");
+const descriptionRow = byId<HTMLDivElement>("detail-description-row");
+const descriptionValue = byId<HTMLElement>("detail-description");
 
 const loadingElement = byId<HTMLParagraphElement>("loading");
 const statusList = byId<HTMLDListElement>("status-list");
@@ -88,7 +105,9 @@ function renderPage(response: ActivePageResponse): void {
   const { page } = response;
   pageInfo.hidden = false;
   pageTitle.textContent = page.title;
+  pageTitle.hidden = false;
   pageUrl.textContent = page.url;
+  pageUrl.hidden = false;
 
   if (page.supported && page.site) {
     setBadge(
@@ -107,9 +126,73 @@ function renderPage(response: ActivePageResponse): void {
   }
 }
 
+type TextField = Exclude<ReviewField, "type">;
+
+const TEXT_FIELDS: Record<TextField, [HTMLInputElement, HTMLElement]> = {
+  title: [titleInput, titleError],
+  url: [urlInput, urlError],
+};
+
+function populateTypeOptions(): void {
+  for (const type of SUGGESTED_TYPES) {
+    const option = document.createElement("option");
+    option.value = type;
+    option.textContent = type;
+    typeSelect.append(option);
+  }
+}
+
+function showFieldError(field: TextField, message: string | undefined): void {
+  const [input, error] = TEXT_FIELDS[field];
+  error.textContent = message ?? "";
+  error.hidden = !message;
+  input.setAttribute("aria-invalid", message ? "true" : "false");
+}
+
+/** Re-checks one edited field and shows or clears its message. */
+function validateField(field: TextField): void {
+  const { errors } = validateReview({
+    title: titleInput.value,
+    url: urlInput.value,
+    type: typeSelect.value,
+  });
+  showFieldError(field, errors[field]);
+}
+
+function setDetail(row: HTMLElement, value: HTMLElement, text: string | null): void {
+  value.textContent = text ?? "";
+  row.hidden = !text;
+}
+
+/**
+ * Fills the review form from extracted metadata. Edits stay in the popup
+ * only; nothing is saved or remembered in this phase.
+ */
+function showReviewForm(metadata: PageMetadata): void {
+  const values = reviewValuesFromMetadata(metadata);
+
+  titleInput.value = values.title;
+  urlInput.value = values.url;
+  typeSelect.value = values.type ?? "";
+  typeHint.textContent = values.type
+    ? `Suggested from the page: ${values.type}.`
+    : "No type was detected. Choose one if you know it.";
+  showFieldError("title", undefined);
+  showFieldError("url", undefined);
+
+  setDetail(publicationRow, publicationValue, metadata.publication);
+  setDetail(descriptionRow, descriptionValue, metadata.description);
+
+  // The form's inputs replace the read-only title and URL lines.
+  pageTitle.hidden = true;
+  pageUrl.hidden = true;
+  reviewForm.hidden = false;
+}
+
 function hideMetadata(): void {
-  pageType.hidden = true;
-  pageType.textContent = "";
+  reviewForm.hidden = true;
+  pageTitle.hidden = false;
+  pageUrl.hidden = false;
   pageExtracting.hidden = true;
   pageWarning.hidden = true;
   pageWarning.textContent = "";
@@ -121,8 +204,8 @@ function showPageWarning(message: string): void {
 }
 
 /**
- * Replaces the tab's title and URL with the extracted ones and shows the
- * suggested type and any warning. Only applies to pages Phase 2 accepted.
+ * Shows the extracted details in the editable review form, plus any warning.
+ * Only applies to pages Phase 2 accepted; otherwise the Phase 2 view stays.
  */
 function renderMetadata(
   page: ActivePageResponse,
@@ -142,10 +225,7 @@ function renderMetadata(
   }
 
   const { metadata, snapshotSource } = response;
-  pageTitle.textContent = metadata.title;
-  pageUrl.textContent = metadata.url;
-  pageType.textContent = `Suggested type: ${metadata.type ?? "not detected (choose one when saving)"}`;
-  pageType.hidden = false;
+  showReviewForm(metadata);
 
   const warnings = [
     metadata.warning,
@@ -275,6 +355,15 @@ async function requestHostAccess(pattern: string): Promise<void> {
   }
 }
 
+// The form has no submit action yet. Without this, pressing Enter in a field
+// would submit the form and reload the popup, discarding the user's edits.
+reviewForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+});
+
+titleInput.addEventListener("input", () => validateField("title"));
+urlInput.addEventListener("input", () => validateField("url"));
+
 retryButton.addEventListener("click", () => {
   void refresh();
 });
@@ -296,4 +385,5 @@ settingsButton.addEventListener("click", () => {
   void browser.runtime.openOptionsPage();
 });
 
+populateTypeOptions();
 void refresh();
