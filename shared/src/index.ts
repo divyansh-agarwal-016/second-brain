@@ -6,6 +6,13 @@ import { ERROR_CODES, SERVICE_NAME } from "./constants";
  * Keep this package free of Node- or browser-only imports.
  */
 
+// Extensions run under an MV3 CSP that forbids eval. Zod's JIT path probes
+// `new Function("")` when an object schema is created, and Firefox reports that
+// caught probe as a CSP violation. `jitless` skips the probe and the generated
+// fast-path code, so parsing stays interpreted and CSP-clean. The backend uses
+// the same schemas; interpreted parsing is fine for this API's small payloads.
+z.config({ jitless: true });
+
 export * from "./constants";
 
 export const errorCodeSchema = z.enum(ERROR_CODES);

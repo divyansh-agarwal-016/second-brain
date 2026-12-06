@@ -92,6 +92,16 @@ extension docs, and the Notion API versioning docs. Relevant findings:
   will pin a version explicitly before any database or data-source code is
   written. No Notion code exists yet.
 
+### Extension CSP and Zod
+
+Firefox MV3 enforces `script-src 'self'` for extension pages, so `eval` and
+`new Function` are blocked. Zod v4 normally probes `new Function("")` when it
+creates an object schema to decide whether to JIT-compile parsers. Firefox
+reports that caught probe as a CSP violation in `background.js`. The shared
+contract calls `z.config({ jitless: true })` at import time, which skips the
+probe and keeps parsing interpreted. The CSP is unchanged and no `unsafe-eval`
+is added; a shared test asserts the setting stays enabled.
+
 ---
 
 ## Setup
@@ -159,7 +169,7 @@ Other commands:
 
 ```bash
 npm run typecheck       # all workspaces
-npm test                # backend + extension tests (Vitest)
+npm test                # shared + backend + extension tests (Vitest)
 npm run lint:firefox    # web-ext lint --source-dir dist/firefox
 ```
 
@@ -345,7 +355,11 @@ client.
 ├── extension/tests/
 │   ├── active-page.test.ts
 │   └── page-info.test.ts
-├── shared/src/index.ts
+├── shared/
+│   ├── src/
+│   │   ├── constants.ts
+│   │   └── index.ts
+│   └── tests/schemas.test.ts
 ├── scripts/build.mjs
 ├── dist/                  # generated, gitignored
 ├── package.json
@@ -361,9 +375,10 @@ Run on 6 December 2026:
 
 - [x] `npm install` — 475 packages, no install failures
 - [x] `npm run typecheck` — all three workspaces pass
-- [x] `npm test` — 5 backend + 32 extension tests (37 total) pass
+- [x] `npm test` — 5 shared + 5 backend + 32 extension tests (42 total) pass
 - [x] `npm run build` — `dist/chrome` and `dist/firefox` built
 - [x] `npm run lint:firefox` — 0 errors, 0 warnings
+- [x] CSP review — Zod's `new Function("")` probe disabled with `jitless`; simulated blocked-eval harness went from 1 probe call to 0, and Firefox 161 logged no CSP violations after the popup loaded the background
 - [x] Chrome 158 (Chrome for Testing, headless) — unpacked extension loaded; options save, popup health, valid/invalid token, and no-settings states verified over CDP
 - [x] Firefox 161 (headless) — temporary add-on installed via WebDriver; same options → background → backend → popup flow verified
 - [x] Real backend requests from both browser popups — `/health` and `/api/ping`
@@ -396,9 +411,9 @@ POST /api/ping (bad JSON)            400 {"ok":false,"error":{"code":"VALIDATION
 - CORS is open, but every `/api/*` route is token-gated.
 - Host permissions are requested for the backend origin only. The popup does not
   request access to every site.
-- `activeTab` and `scripting` are declared. Phase 2 uses the active-tab access to
-  read the current tab's URL and title; `scripting` is reserved for Phase 3
-  metadata extraction.
+- `activeTab` is declared and used to read the current tab's URL and title after
+  the action is invoked. Phase 1 and Phase 2 do not request `scripting`; Phase 3
+  will add it if metadata extraction needs it.
 
 ---
 
