@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="Second Brain Capture">
+  <rect width="128" height="128" rx="28" fill="#4f46e5"/>
+  <path d="M44 30h40a8 8 0 0 1 8 8v68L64 88 36 106V38a8 8 0 0 1 8-8z" fill="#ffffff"/>
+  <path d="M64 44v30" stroke="#4f46e5" stroke-width="6" stroke-linecap="round" opacity="0.35"/>
+</svg>

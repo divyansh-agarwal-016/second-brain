@@ -1,0 +1,29 @@
+{
+  "name": "second-brain-capture",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Chrome and Firefox extension plus API for saving pages to a Notion Content Library.",
+  "workspaces": [
+    "shared",
+    "backend",
+    "extension"
+  ],
+  "scripts": {
+    "build": "npm run build:chrome && npm run build:firefox",
+    "build:chrome": "node scripts/build.mjs --target chrome",
+    "build:firefox": "node scripts/build.mjs --target firefox",
+    "dev:backend": "npm run dev -w @sbc/backend",
+    "start:backend": "npm run start -w @sbc/backend",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test -w @sbc/backend",
+    "lint:firefox": "web-ext lint --source-dir dist/firefox"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "web-ext": "^10.9.0"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

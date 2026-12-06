@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Second Brain Capture</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <img src="../icons/icon-32.png" alt="" width="24" height="24" />
+      <h1>Second Brain Capture</h1>
+    </header>
+
+    <main>
+      <section class="panel" aria-labelledby="connection-heading">
+        <h2 id="connection-heading">Connection</h2>
+
+        <p id="loading" class="muted" aria-live="polite">Checking backend…</p>
+
+        <dl id="status-list" class="status-list" aria-live="polite" hidden>
+          <div class="status-row">
+            <dt>Backend</dt>
+            <dd id="backend-status" class="badge" data-state="neutral">Unknown</dd>
+          </div>
+          <div class="status-row">
+            <dt>API token</dt>
+            <dd id="token-status" class="badge" data-state="neutral">Unknown</dd>
+          </div>
+        </dl>
+
+        <p id="backend-url" class="endpoint"></p>
+        <ul id="details" class="details" aria-live="polite" hidden></ul>
+
+        <div class="actions">
+          <button id="retry" type="button" class="secondary">Retry</button>
+          <button id="grant" type="button" class="secondary" hidden>
+            Grant host access
+          </button>
+          <button id="open-settings" type="button">Settings</button>
+        </div>
+      </section>
+
+      <p class="note muted">
+        Phase 1 checks the connection only. Page capture arrives in the next
+        phase.
+      </p>
+    </main>
+
+    <script src="popup.js"></script>
+  </body>
+</html>

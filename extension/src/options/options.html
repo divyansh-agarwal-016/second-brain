@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Second Brain Capture settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <header class="page-header">
+      <img src="../icons/icon-48.png" alt="" width="36" height="36" />
+      <div>
+        <h1>Second Brain Capture</h1>
+        <p class="muted">Backend connection settings</p>
+      </div>
+    </header>
+
+    <main>
+      <form id="settings-form" class="panel" novalidate>
+        <div class="field">
+          <label for="backend-url">Backend URL</label>
+          <input
+            id="backend-url"
+            name="backendUrl"
+            type="url"
+            inputmode="url"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="http://localhost:3000"
+            required
+          />
+          <p class="hint">
+            Default: <code>http://localhost:3000</code>. Saving requests host
+            access for this origin.
+          </p>
+        </div>
+
+        <div class="field">
+          <label for="api-token">API token</label>
+          <input
+            id="api-token"
+            name="apiToken"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            required
+          />
+          <p class="hint">
+            Must match <code>API_TOKEN</code> in <code>backend/.env</code>.
+            Stored only in this browser profile, never sent to Notion.
+          </p>
+        </div>
+
+        <div class="actions">
+          <button id="save" type="submit">Save settings</button>
+        </div>
+
+        <p id="message" class="message" role="status" aria-live="polite" hidden></p>
+      </form>
+
+      <p class="note muted">
+        The Notion token stays in the backend environment. This page only stores
+        the backend URL and the API token used to call it.
+      </p>
+    </main>
+
+    <script src="options.js"></script>
+  </body>
+</html>
