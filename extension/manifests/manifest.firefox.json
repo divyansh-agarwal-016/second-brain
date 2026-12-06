@@ -38,7 +38,7 @@
       "strict_min_version": "142.0"
     }
   },
-  "permissions": ["storage", "activeTab"],
+  "permissions": ["storage", "activeTab", "scripting"],
   "host_permissions": [
     "http://localhost:3000/*",
     "http://127.0.0.1:3000/*"

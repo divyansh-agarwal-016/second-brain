@@ -5,16 +5,22 @@ import {
   type HealthResponse,
 } from "@sbc/shared";
 import { browser } from "../compat/browser";
+import { runInTopFrame } from "../compat/scripting";
+import { collectPageSnapshot } from "../extractors/collect-page-snapshot";
 import { buildActivePageResponse } from "../page/active-page";
+import { buildPageMetadataResponse } from "../page/page-metadata";
 import type {
   ActivePageResponse,
   GetActivePageRequest,
+  GetPageMetadataRequest,
   GetStatusRequest,
+  PageMetadataResponse,
   StatusPayload,
   StatusResponse,
 } from "../messages";
 import { backendOriginPattern, getSettings } from "../storage/settings";
 import { toErrorMessage } from "../utils/errors";
+import { requestYouTubeOEmbed } from "./youtube-oembed";
 
 const FETCH_TIMEOUT_MS = 5_000;
 
@@ -187,6 +193,39 @@ function isGetActivePageRequest(
   );
 }
 
+function isGetPageMetadataRequest(
+  message: unknown,
+): message is GetPageMetadataRequest {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    (message as { type?: unknown }).type === "GET_PAGE_METADATA"
+  );
+}
+
+async function getPageMetadataResponse(): Promise<PageMetadataResponse> {
+  try {
+    const [tab] = await browser.tabs.query({
+      active: true,
+      lastFocusedWindow: true,
+    });
+
+    return await buildPageMetadataResponse(tab, {
+      collectSnapshot: (tabId) => runInTopFrame(tabId, collectPageSnapshot),
+      fetchYouTubeOEmbed: async (videoUrl) =>
+        requestYouTubeOEmbed(await getSettings(), videoUrl),
+    });
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: "UNKNOWN",
+        message: `Could not read the active page: ${toErrorMessage(error)}`,
+      },
+    };
+  }
+}
+
 async function getActivePageResponse(): Promise<ActivePageResponse> {
   try {
     const tabs = await browser.tabs.query({
@@ -207,6 +246,22 @@ async function getActivePageResponse(): Promise<ActivePageResponse> {
 }
 
 browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  if (isGetPageMetadataRequest(message)) {
+    void getPageMetadataResponse()
+      .then((response) => sendResponse(response))
+      .catch((error: unknown) =>
+        sendResponse({
+          ok: false,
+          error: {
+            code: "UNKNOWN",
+            message: toErrorMessage(error),
+          },
+        } satisfies PageMetadataResponse),
+      );
+
+    return true;
+  }
+
   if (isGetActivePageRequest(message)) {
     void getActivePageResponse()
       .then((response) => sendResponse(response))

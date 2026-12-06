@@ -1,6 +1,14 @@
 import { browser } from "../compat/browser";
-import { requestActivePage, requestStatus } from "../compat/messaging";
-import type { ActivePageResponse, StatusResponse } from "../messages";
+import {
+  requestActivePage,
+  requestPageMetadata,
+  requestStatus,
+} from "../compat/messaging";
+import type {
+  ActivePageResponse,
+  PageMetadataResponse,
+  StatusResponse,
+} from "../messages";
 import type { PageSite } from "../page/page-info";
 import { toErrorMessage } from "../utils/errors";
 
@@ -17,6 +25,9 @@ const pageInfo = byId<HTMLDivElement>("page-info");
 const pageTitle = byId<HTMLParagraphElement>("page-title");
 const pageUrl = byId<HTMLParagraphElement>("page-url");
 const pageNote = byId<HTMLParagraphElement>("page-note");
+const pageType = byId<HTMLParagraphElement>("page-type");
+const pageExtracting = byId<HTMLParagraphElement>("page-extracting");
+const pageWarning = byId<HTMLParagraphElement>("page-warning");
 const pageError = byId<HTMLParagraphElement>("page-error");
 const siteBadge = byId<HTMLElement>("site-badge");
 
@@ -96,6 +107,58 @@ function renderPage(response: ActivePageResponse): void {
   }
 }
 
+function hideMetadata(): void {
+  pageType.hidden = true;
+  pageType.textContent = "";
+  pageExtracting.hidden = true;
+  pageWarning.hidden = true;
+  pageWarning.textContent = "";
+}
+
+function showPageWarning(message: string): void {
+  pageWarning.textContent = message;
+  pageWarning.hidden = false;
+}
+
+/**
+ * Replaces the tab's title and URL with the extracted ones and shows the
+ * suggested type and any warning. Only applies to pages Phase 2 accepted.
+ */
+function renderMetadata(
+  page: ActivePageResponse,
+  response: PageMetadataResponse,
+): void {
+  pageExtracting.hidden = true;
+
+  if (!page.ok || !page.page.supported) {
+    return;
+  }
+
+  if (!response.ok) {
+    showPageWarning(
+      `Page details could not be extracted, so the tab's title and URL are shown. ${response.error.message}`,
+    );
+    return;
+  }
+
+  const { metadata, snapshotSource } = response;
+  pageTitle.textContent = metadata.title;
+  pageUrl.textContent = metadata.url;
+  pageType.textContent = `Suggested type: ${metadata.type ?? "not detected (choose one when saving)"}`;
+  pageType.hidden = false;
+
+  const warnings = [
+    metadata.warning,
+    snapshotSource === "tab"
+      ? "This page could not be read, so details come from the tab's title and URL only."
+      : null,
+  ].filter((message): message is string => Boolean(message));
+
+  if (warnings.length > 0) {
+    showPageWarning(warnings.join(" "));
+  }
+}
+
 function renderPageError(message: string): void {
   pageLoading.hidden = true;
   pageInfo.hidden = true;
@@ -166,17 +229,26 @@ async function refresh(): Promise<void> {
   pageError.hidden = true;
   siteBadge.hidden = true;
   pageNote.hidden = true;
+  hideMetadata();
 
   retryButton.disabled = true;
 
   try {
-    const [statusResponse, pageResponse] = await Promise.all([
-      requestStatus(),
-      requestActivePage(),
-    ]);
+    // The three requests run in parallel. The tab's title and URL appear
+    // first; extracted details replace them when ready (extraction can wait
+    // on the backend's oEmbed lookup).
+    const pageTask = requestActivePage().then((pageResponse) => {
+      renderPage(pageResponse);
+      pageExtracting.hidden = !(pageResponse.ok && pageResponse.page.supported);
+      return pageResponse;
+    });
+    const metadataTask = Promise.all([pageTask, requestPageMetadata()]).then(
+      ([pageResponse, metadataResponse]) =>
+        renderMetadata(pageResponse, metadataResponse),
+    );
+    const statusTask = requestStatus().then(render);
 
-    render(statusResponse);
-    renderPage(pageResponse);
+    await Promise.all([pageTask, metadataTask, statusTask]);
   } catch (error) {
     const message = toErrorMessage(error);
     render({ ok: false, error: `Could not refresh the popup: ${message}` });

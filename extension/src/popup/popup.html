@@ -27,6 +27,11 @@
             <span id="site-badge" class="badge" data-state="neutral" hidden></span>
           </div>
           <p id="page-url" class="page-url"></p>
+          <p id="page-type" class="page-type" hidden></p>
+          <p id="page-extracting" class="page-type muted" aria-live="polite" hidden>
+            Reading page details…
+          </p>
+          <p id="page-warning" class="page-note" role="status" hidden></p>
           <p id="page-note" class="page-note" hidden></p>
         </div>
 
@@ -62,8 +67,8 @@
       </section>
 
       <p class="note muted">
-        Phase 2 detects the active page. Metadata and saving to Notion arrive in
-        later phases.
+        Page details are extracted for review. Saving to Notion arrives in a
+        later phase.
       </p>
     </main>
 

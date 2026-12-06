@@ -1,7 +1,9 @@
 import type {
   ActivePageResponse,
   GetActivePageRequest,
+  GetPageMetadataRequest,
   GetStatusRequest,
+  PageMetadataResponse,
   StatusResponse,
 } from "../messages";
 import { toErrorMessage } from "../utils/errors";
@@ -43,6 +45,37 @@ export async function requestActivePage(): Promise<ActivePageResponse> {
   try {
     const response = (await browser.runtime.sendMessage(request)) as
       | ActivePageResponse
+      | undefined;
+
+    if (!response) {
+      return {
+        ok: false,
+        error: {
+          code: "UNKNOWN",
+          message:
+            "The background script did not respond. Reload the extension and try again.",
+        },
+      };
+    }
+
+    return response;
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: "UNKNOWN",
+        message: `Could not reach the background script: ${toErrorMessage(error)}`,
+      },
+    };
+  }
+}
+
+export async function requestPageMetadata(): Promise<PageMetadataResponse> {
+  const request: GetPageMetadataRequest = { type: "GET_PAGE_METADATA" };
+
+  try {
+    const response = (await browser.runtime.sendMessage(request)) as
+      | PageMetadataResponse
       | undefined;
 
     if (!response) {
