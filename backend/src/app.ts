@@ -56,12 +56,21 @@ export interface CreateAppOptions {
   apiToken: string;
   version?: string;
   notion?: NotionOptions;
+  /** Web origins allowed by CORS in addition to browser extensions. */
+  corsOrigins?: readonly string[] | undefined;
+  /** Reverse proxies in front of the backend, for the client's address. */
+  trustProxy?: number | false | undefined;
 }
+
+/** Chrome and Firefox extension pages and background scripts. */
+const EXTENSION_ORIGIN = /^(chrome-extension|moz-extension):\/\/[a-z0-9-]+$/i;
 
 export function createApp({
   apiToken,
   version = SERVICE_VERSION,
   notion = {},
+  corsOrigins = [],
+  trustProxy = false,
 }: CreateAppOptions): Express {
   if (!apiToken) {
     throw new Error("createApp requires a non-empty API token.");
@@ -69,11 +78,30 @@ export function createApp({
 
   const app = express();
   app.disable("x-powered-by");
+  // Behind a host's reverse proxy every request arrives from the proxy; with
+  // the hop count set, rate limiting uses each client's own address instead.
+  app.set("trust proxy", trustProxy);
 
-  // Firefox extension origins are random per install, so CORS cannot be the
-  // security boundary. The x-api-token check is. CORS stays permissive so the
-  // backend also works from a future hosted UI.
-  app.use(cors());
+  // The x-api-token check is the security boundary: extension origins cannot
+  // be listed in advance (Firefox's are random per install), and extensions
+  // with host access are not bound by CORS anyway. CORS only decides which
+  // web pages may read responses: extension origins plus CORS_ORIGINS, never
+  // an arbitrary website.
+  const allowedOrigins = new Set(corsOrigins);
+  app.use(
+    cors({
+      origin: (origin, callback) => {
+        callback(null, !origin || EXTENSION_ORIGIN.test(origin) || allowedOrigins.has(origin));
+      },
+      allowedHeaders: ["content-type", "x-api-token"],
+      methods: ["GET", "POST"],
+      maxAge: 600,
+    }),
+  );
+  app.use((_req, res, next) => {
+    res.set("X-Content-Type-Options", "nosniff");
+    next();
+  });
   app.use(express.json({ limit: "64kb" }));
 
   app.get("/health", (_req, res) => {
@@ -102,7 +130,11 @@ export function createApp({
     },
   });
 
-  app.use("/api", apiLimiter, requireToken(apiToken));
+  app.use("/api", apiLimiter, requireToken(apiToken), (_req, res, next) => {
+    // API responses carry Notion data; never keep them in a cache.
+    res.set("Cache-Control", "no-store");
+    next();
+  });
 
   app.get("/api/ping", (_req, res) => {
     const body: PingResponse = {

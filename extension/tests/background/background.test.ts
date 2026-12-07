@@ -455,3 +455,40 @@ describe("CHECK_DUPLICATE and Save Anyway", () => {
     expect(bodies).toContainEqual({ ...page, allowDuplicate: true });
   });
 });
+
+describe("GET_STATUS and the saved backend URL", () => {
+  it("refuses a saved http:// URL on another computer without contacting it", async () => {
+    fake.browser.storage.local.get.mockResolvedValue({
+      settings: { backendUrl: "http://api.example.com", apiToken: "test-token" },
+    });
+    fake.browser.permissions.contains.mockResolvedValue(true);
+
+    const { response } = await send({ type: "GET_STATUS" });
+
+    expect(response).toMatchObject({ ok: false, error: expect.stringMatching(/HTTPS/) });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("checks an https backend's health and token", async () => {
+    fake.browser.storage.local.get.mockResolvedValue({
+      settings: { backendUrl: "https://api.example.com", apiToken: "test-token" },
+    });
+    fake.browser.permissions.contains.mockResolvedValue(true);
+    fetchMock.mockImplementation(async (input) =>
+      String(input).endsWith("/health")
+        ? new Response(JSON.stringify({ ok: true, service: "second-brain-capture-api", version: "0.1.0" }))
+        : new Response(JSON.stringify({ ok: true, authenticated: true })),
+    );
+
+    const { response } = await send({ type: "GET_STATUS" });
+
+    expect(response).toMatchObject({
+      ok: true,
+      status: { backendUrl: "https://api.example.com", authenticated: true, health: { version: "0.1.0" } },
+    });
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://api.example.com/health",
+      "https://api.example.com/api/ping",
+    ]);
+  });
+});

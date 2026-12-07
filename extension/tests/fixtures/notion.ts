@@ -39,7 +39,7 @@ export function makeNotionSchema(
 
   return {
     notionVersion: "2026-12-01",
-    database: { id: "25cbf359-6d2d-8274-84f7-81c50bffff43", title: "Content Library" },
+    database: { id: "0f1e2d3c-4b5a-4697-8877-665544332211", title: "Content Library" },
     dataSource: { id: "5a4bf359-6d2d-8363-83d4-07c8d520290a", name: "Content Library" },
     properties: Object.values(properties).filter(
       (property): property is NotionSchema["properties"][number] => property !== null,

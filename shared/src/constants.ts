@@ -6,7 +6,6 @@
 export const SERVICE_NAME = "second-brain-capture-api";
 export const SERVICE_VERSION = "0.1.0";
 
-export const DEFAULT_BACKEND_URL = "http://localhost:3000";
 export const DEFAULT_PORT = 3000;
 
 export const RATE_LIMIT_WINDOW_MS = 60_000;

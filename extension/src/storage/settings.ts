@@ -1,5 +1,6 @@
-import { DEFAULT_BACKEND_URL } from "@sbc/shared/constants";
+import { DEFAULT_BACKEND_URL } from "../config";
 import { browser } from "../compat/browser";
+import { normalizeBackendUrl } from "./backend-url";
 
 const SETTINGS_KEY = "settings";
 
@@ -13,30 +14,12 @@ export const DEFAULT_SETTINGS: Settings = {
   apiToken: "",
 };
 
-export function normalizeBackendUrl(value: string): string {
-  return value.trim().replace(/\/+$/, "");
-}
-
-export function isValidBackendUrl(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return (
-      (url.protocol === "http:" || url.protocol === "https:") &&
-      url.hostname.length > 0
-    );
-  } catch {
-    return false;
-  }
-}
-
-/**
- * A match pattern for the backend origin. The path is deliberately ignored;
- * host permissions are granted per origin.
- */
-export function backendOriginPattern(backendUrl: string): string {
-  const url = new URL(backendUrl);
-  return `${url.origin}/*`;
-}
+export {
+  backendOriginPattern,
+  backendUrlProblem,
+  isValidBackendUrl,
+  normalizeBackendUrl,
+} from "./backend-url";
 
 export async function getSettings(): Promise<Settings> {
   const stored = await browser.storage.local.get(SETTINGS_KEY);

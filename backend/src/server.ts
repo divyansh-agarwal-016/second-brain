@@ -1,5 +1,15 @@
+import { fileURLToPath } from "node:url";
+import { config } from "dotenv";
 import { createApp } from "./app";
-import { loadEnv } from "./config/env";
+import { apiTokenWarning, loadEnv } from "./config/env";
+
+// Load backend/.env if it exists. Both src/server.ts (development, run by tsx)
+// and dist/server.js (the production build) sit one folder below backend/.
+// Variables already set by the host take precedence over the file.
+config({
+  path: fileURLToPath(new URL("../.env", import.meta.url)),
+  quiet: true,
+});
 
 function main(): void {
   const env = loadEnv();
@@ -10,11 +20,18 @@ function main(): void {
       databaseId: env.NOTION_DATABASE_ID,
       dataSourceId: env.NOTION_DATA_SOURCE_ID,
     },
+    corsOrigins: env.CORS_ORIGINS,
+    trustProxy: env.TRUST_PROXY,
   });
 
+  const warning = apiTokenWarning(env.API_TOKEN);
+  if (warning) {
+    console.warn(warning);
+  }
+
   const server = app.listen(env.PORT, () => {
-    console.log(`Second Brain Capture API listening on http://localhost:${env.PORT}`);
-    console.log(`Health check: http://localhost:${env.PORT}/health`);
+    console.log(`Second Brain Capture API listening on port ${env.PORT}`);
+    console.log(`Health check: GET /health (locally http://localhost:${env.PORT}/health)`);
   });
 
   const shutdown = (signal: string): void => {

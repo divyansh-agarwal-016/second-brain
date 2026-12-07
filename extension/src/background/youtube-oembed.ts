@@ -2,6 +2,7 @@ import {
   youtubeOEmbedResponseSchema,
   type YouTubeOEmbedMetadata,
 } from "@sbc/shared";
+import { backendUrlProblem } from "../storage/backend-url";
 import type { Settings } from "../storage/settings";
 
 // Slightly longer than the backend's own 5 s YouTube timeout, so a slow
@@ -25,7 +26,7 @@ export async function requestYouTubeOEmbed(
   videoUrl: string,
   fetchImpl: typeof fetch = fetch,
 ): Promise<YouTubeOEmbedMetadata | null> {
-  if (!settings.apiToken) {
+  if (!settings.apiToken || backendUrlProblem(settings.backendUrl)) {
     return null;
   }
 

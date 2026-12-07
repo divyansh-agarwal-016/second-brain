@@ -1,422 +1,738 @@
-:root {
-  color-scheme: light dark;
-  --bg: #ffffff;
-  --surface: #f6f7fb;
-  --text: #1b1d23;
-  --muted: #5f6473;
-  --border: #d8dbe4;
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-text: #ffffff;
-  --focus: #818cf8;
-  --ok-bg: #e6f6ec;
-  --ok-text: #146c2e;
-  --warn-bg: #fff3d6;
-  --warn-text: #7a5200;
-  --error-bg: #fdeaea;
-  --error-text: #9b1c1c;
-}
+/*
+ * Popup layout. Colours and controls come from ../ui/theme.css.
+ *
+ * Width: both browsers size the popup from the document's preferred width,
+ * but they measure it differently.
+ * - Firefox (docViewer.getContentSize) ignores a width set on <html> and
+ *   takes the content's max-content width instead, so long titles or URLs
+ *   pushed the popup to its 800 px limit. A width on <body> is respected.
+ * - Chrome resolves viewport units against the popup's small starting
+ *   viewport, so `max-width: 100vw` made it narrower than intended.
+ * So the width is a fixed length on <body>, with nothing relative to the
+ * viewport, and everything inside shrinks to fit (min-width: 0 in grids and
+ * flex rows). If a classic vertical scrollbar takes room from the 360 px,
+ * html's overflow-x: hidden clips only the body's right padding instead of
+ * adding a horizontal scrollbar.
+ */
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #16181f;
-    --surface: #1f222b;
-    --text: #f0f1f5;
-    --muted: #a9aebd;
-    --border: #383d4a;
-    --accent: #8b93ff;
-    --accent-hover: #a5abff;
-    --accent-text: #11121a;
-    --focus: #a5abff;
-    --ok-bg: #14311f;
-    --ok-text: #86e3a3;
-    --warn-bg: #3a2c0d;
-    --warn-text: #ffd479;
-    --error-bg: #3d1717;
-    --error-text: #ff9d9d;
-  }
-}
-
-* {
-  box-sizing: border-box;
+html {
+  overflow-x: hidden;
 }
 
 body {
   width: 360px;
-  max-width: 100vw;
-  margin: 0;
-  padding: 16px;
-  background: var(--bg);
-  color: var(--text);
-  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  padding: 0 16px 14px;
 }
+
+/* --- Header ------------------------------------------------------------- */
 
 .app-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-}
-
-h1 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 650;
-  letter-spacing: -0.01em;
-}
-
-h2 {
-  margin: 0 0 10px;
-  font-size: 12px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
-}
-
-.panel {
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--surface);
-}
-
-.panel + .panel {
-  margin-top: 12px;
-}
-
-.page-head {
-  display: flex;
-  align-items: flex-start;
   justify-content: space-between;
-  gap: 8px;
+  gap: 12px;
+  padding: 12px 0 10px;
 }
 
-.page-title {
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.brand-name {
   margin: 0;
-  font-size: 15px;
-  font-weight: 650;
-  line-height: 1.35;
+  overflow: hidden;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.header-actions {
+  display: flex;
+  flex: none;
+  gap: 4px;
+}
+
+.icon-button {
+  width: 30px;
+  min-height: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.icon-button:hover:not(:disabled) {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+/* The toggle shows what it switches to: the moon in light, the sun in dark. */
+:root[data-theme="light"] .icon-sun,
+:root[data-theme="dark"] .icon-moon {
+  display: none;
+}
+
+/* Thin line under the header; a segment slides along it while busy. */
+.activity {
+  position: relative;
+  height: 2px;
+  margin-bottom: 12px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--border);
+}
+
+.activity span {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 33%;
+  border-radius: 2px;
+  background: var(--accent);
+  opacity: 0;
+  transition: opacity 200ms ease;
+}
+
+.activity[data-busy="true"] span {
+  opacity: 1;
+  animation: slide 1.4s ease-in-out infinite;
+}
+
+@keyframes slide {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+
+/* --- Page preview ------------------------------------------------------- */
+
+.preview {
+  position: relative;
+  padding: 12px 14px 12px 15px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+.preview p {
+  margin: 0;
+}
+
+.preview-source {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+  margin-bottom: 4px !important;
+  padding-right: 40px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.preview-source:not(:has(> :not([hidden]))) {
+  display: none;
+}
+
+.source-name {
+  flex: none;
+}
+
+.source-publication {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-publication > span + span {
+  margin-left: 4px;
+}
+
+.preview-title {
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.preview-url {
+  margin-top: 5px !important;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-description {
+  margin-top: 6px !important;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.preview-description > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.preview-progress {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px !important;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.preview-edit {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 6px;
+}
+
+/* Without a source line the title starts at the top: leave room for Edit. */
+.preview-source:not(:has(> :not([hidden]))) + .preview-title {
+  padding-right: 40px;
+}
+
+.preview-note {
+  margin-top: 8px !important;
+  color: var(--warn-text);
+  font-size: 12px;
+}
+
+.preview-error {
+  color: var(--error-text);
+  font-size: 13px;
+}
+
+.preview-skeleton {
+  display: grid;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.skeleton-line {
+  display: block;
+  height: 10px;
+  border-radius: 5px;
+  background: var(--skeleton);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+.skeleton-line.short {
+  width: 30%;
+  height: 8px;
+}
+
+.skeleton-line.medium {
+  width: 65%;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+/* --- Notices: duplicate warning ----------------------------------------- */
+
+.notice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: start;
+  margin-top: 12px;
+  padding: 12px 10px 12px 12px;
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  animation: appear 160ms ease-out;
+}
+
+.notice-icon {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--warn-icon-bg);
+}
+
+.notice-title {
+  margin: 0;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.notice-text {
+  margin: 2px 0 0;
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
-.page-url {
-  margin: 6px 0 0;
-  font-size: 12px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
+.notice-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 10px;
 }
 
-.page-type {
-  margin: 8px 0 0;
+/* Open Existing: the safe, outlined action. */
+.notice-actions .button.secondary {
+  min-height: 28px;
+  padding: 3px 10px;
+  border-color: currentColor;
+  color: var(--text);
   font-size: 12px;
 }
+
+/* Save Anyway: deliberately quieter, an underlined text action. */
+#save-anyway {
+  min-height: 28px;
+  padding: 3px 2px;
+  background: transparent;
+  color: var(--warn-text);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#save-anyway:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+
+.notice-dismiss {
+  width: 26px;
+  min-height: 26px;
+  height: 26px;
+  color: inherit;
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+/* --- Form --------------------------------------------------------------- */
 
 .review {
   display: grid;
-  gap: 10px;
-  margin-top: 4px;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.details-editor {
+  display: grid;
+  gap: 12px;
+  padding-bottom: 4px;
 }
 
 .field {
   display: grid;
-  gap: 4px;
+  gap: 6px;
+  min-width: 0;
 }
 
 .field label {
-  font-size: 12px;
+  color: var(--text-muted);
+  font-size: 10.5px;
   font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
-.field input,
-.field select,
-.field textarea {
-  width: 100%;
-  padding: 7px 9px;
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  background: var(--bg);
-  color: var(--text);
-  font: inherit;
-  font-size: 13px;
+.optional {
+  margin-left: 4px;
+  color: var(--text-faint);
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: none;
 }
 
-.field textarea {
-  resize: vertical;
-  min-height: 3.2em;
+.field-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 12px;
 }
 
-.field input[aria-invalid="true"],
-.field select[aria-invalid="true"],
-.field textarea[aria-invalid="true"] {
-  border-color: var(--error-text);
+.select {
+  position: relative;
+  display: block;
+  min-width: 0;
 }
 
-.field input:focus-visible,
-.field select:focus-visible,
-.field textarea:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 1px;
+.select select {
+  padding-right: 30px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+  appearance: none;
+}
+
+.select select:disabled {
+  cursor: default;
+}
+
+/* Chevron drawn with borders so it follows the theme's text colour. */
+.select::after {
+  position: absolute;
+  top: 50%;
+  right: 13px;
+  width: 6px;
+  height: 6px;
+  margin-top: -5px;
+  border-right: 1.5px solid var(--text-muted);
+  border-bottom: 1.5px solid var(--text-muted);
+  content: "";
+  pointer-events: none;
+  transform: rotate(45deg);
+}
+
+textarea {
+  min-height: 56px;
+  max-height: 180px;
+  line-height: 1.45;
 }
 
 .field-error {
   margin: 0;
-  font-size: 12px;
   color: var(--error-text);
+  font-size: 12px;
+}
+
+.choices-footer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  margin: -4px 0 0;
+}
+
+.choices-footer .text-button {
+  flex: none;
+  margin-left: auto;
 }
 
 .field-hint {
+  min-width: 0;
   margin: 0;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.review-details {
-  display: grid;
-  gap: 8px;
-  margin: 2px 0 0;
-}
-
-.review-detail dt {
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.review-detail dd {
-  margin: 2px 0 0;
-  font-size: 12px;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-.review-description {
-  max-height: 6.5em;
-  overflow-y: auto;
-  white-space: pre-line;
-}
-
-button.small {
-  justify-self: start;
-  padding: 4px 9px;
+  color: var(--text-muted);
   font-size: 12px;
 }
 
-.preferences-row {
+.field-hint:empty {
+  display: none;
+}
+
+.options-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px 8px;
 }
 
-.save-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 4px;
+.options-bar:has(.options-status:empty):has(#reload-options[hidden]) {
+  display: none;
 }
+
+.options-status {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.options-status:empty {
+  display: none;
+}
+
+.options-status[data-state="loading"]::before {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 7px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -1px;
+  content: "";
+  animation: spin 800ms linear infinite;
+}
+
+.options-status[data-state="error"] {
+  color: var(--error-text);
+}
+
+.save-button {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 2px;
+  border-radius: var(--radius);
+  font-size: 14px;
+}
+
+/* --- Save result -------------------------------------------------------- */
 
 .save-result {
-  padding: 8px 10px;
-  border-radius: 8px;
-  font-size: 13px;
-  background: var(--bg);
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  font-size: 13px;
+  animation: appear 160ms ease-out;
 }
 
 .save-result p {
   margin: 0;
+  overflow-wrap: anywhere;
 }
 
-.save-result p + p,
-.save-result a {
-  margin-top: 4px;
+.save-hint {
+  margin-top: 3px !important;
+  font-size: 12px;
+  opacity: 0.9;
 }
 
-.save-result a {
-  display: inline-block;
-  color: var(--accent);
-  font-weight: 600;
+.save-result-icon {
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  border-radius: 50%;
+}
+
+/* Each state has its own icon shape as well as colour. */
+.save-result[data-state="saving"] .save-result-icon {
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  animation: spin 800ms linear infinite;
+}
+
+.save-result[data-state="saved"] .save-result-icon::before {
+  display: block;
+  width: 5px;
+  height: 9px;
+  margin: 1px 0 0 5px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  content: "";
+  transform: rotate(45deg);
+}
+
+.save-result[data-state="error"] .save-result-icon,
+.save-result[data-state="uncertain"] .save-result-icon {
+  display: grid;
+  place-items: center;
+  border: 1.5px solid currentColor;
+}
+
+.save-result[data-state="error"] .save-result-icon::before,
+.save-result[data-state="uncertain"] .save-result-icon::before {
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  content: "!";
+}
+
+.save-result[data-state="uncertain"] .save-result-icon::before {
+  content: "?";
+}
+
+.save-result[data-state="saving"] {
+  color: var(--text-muted);
 }
 
 .save-result[data-state="saved"] {
+  border-color: var(--ok-border);
   background: var(--ok-bg);
-  border-color: transparent;
   color: var(--ok-text);
 }
 
 .save-result[data-state="error"] {
+  border-color: var(--error-border);
   background: var(--error-bg);
-  border-color: transparent;
   color: var(--error-text);
-}
-
-.save-result[data-state="duplicate"] {
-  background: var(--warn-bg);
-  border-color: transparent;
-  color: var(--warn-text);
-}
-
-.duplicate-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-/* "Open Existing" is a link (it opens a tab) styled as a secondary button. */
-.save-result a.link-button {
-  margin-top: 0;
-  padding: 7px 12px;
-  border: 1px solid currentColor;
-  border-radius: 8px;
-  color: inherit;
-  text-decoration: none;
-}
-
-.save-result a.link-button:hover {
-  background: var(--bg);
 }
 
 .save-result[data-state="uncertain"] {
+  border-color: var(--warn-border);
   background: var(--warn-bg);
-  border-color: transparent;
   color: var(--warn-text);
 }
 
-.page-note {
-  margin: 8px 0 0;
-  font-size: 12px;
-  color: var(--warn-text);
-}
-
-.page-error {
-  margin: 0;
-  font-size: 13px;
-  color: var(--error-text);
-}
-
-.status-list {
-  display: grid;
-  gap: 8px;
-  margin: 0;
-}
-
-.status-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-dt {
-  color: var(--muted);
-}
-
-dd {
-  margin: 0;
-  text-align: right;
-}
-
-.badge {
-  display: inline-block;
-  padding: 2px 9px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--text);
-}
-
-.badge[data-state="ok"] {
-  background: var(--ok-bg);
-  border-color: transparent;
-  color: var(--ok-text);
-}
-
-.badge[data-state="warn"] {
-  background: var(--warn-bg);
-  border-color: transparent;
-  color: var(--warn-text);
-}
-
-.badge[data-state="error"] {
-  background: var(--error-bg);
-  border-color: transparent;
-  color: var(--error-text);
-}
-
-.endpoint {
-  margin: 10px 0 0;
-  color: var(--muted);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.details {
-  margin: 10px 0 0;
-  padding-left: 18px;
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.details li + li {
-  margin-top: 4px;
-}
-
-.actions {
+.save-result-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 14px;
 }
 
-button {
-  padding: 8px 12px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: var(--accent);
-  color: var(--accent-text);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
+.save-result-actions:has(> :not([hidden])) {
+  margin-top: 8px;
 }
 
-button:hover {
-  background: var(--accent-hover);
-}
-
-button.secondary {
-  background: transparent;
-  border-color: var(--border);
-  color: var(--text);
-}
-
-button.secondary:hover {
-  background: var(--bg);
-}
-
-button:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-button:focus-visible,
-a:focus-visible {
-  outline: 3px solid var(--focus);
-  outline-offset: 2px;
-}
-
-.muted {
-  color: var(--muted);
-}
-
-.note {
-  margin: 12px 2px 0;
+.save-result-actions .button,
+.save-result-actions button {
+  min-height: 28px;
+  padding: 3px 10px;
+  border-color: currentColor;
+  color: inherit;
   font-size: 12px;
 }
 
-[hidden] {
-  display: none !important;
+.preferences-status {
+  margin: -8px 0 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: right;
+}
+
+.preferences-status:empty {
+  display: none;
+}
+
+/* --- Connection footer -------------------------------------------------- */
+
+.connection {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.connection-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.connection-loading {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.status-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  min-width: 0;
+  margin: 0;
+}
+
+.status-item {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.status-item dt {
+  color: var(--text-faint);
+}
+
+.status-item dd {
+  margin: 0;
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* A dot plus words: the state never depends on colour alone. */
+.status::before {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  vertical-align: 1px;
+  content: "";
+}
+
+.status[data-state="ok"]::before {
+  background: var(--ok-text);
+}
+
+.status[data-state="warn"]::before {
+  background: var(--warn-text);
+}
+
+.status[data-state="error"] {
+  color: var(--error-text);
+}
+
+.status[data-state="error"]::before {
+  background: var(--error-text);
+}
+
+.endpoint {
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: var(--text-faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.endpoint:empty {
+  display: none;
+}
+
+.connection-details {
+  margin: 8px 0 0;
+  padding-left: 16px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.connection-details li + li {
+  margin-top: 3px;
+}
+
+.grant-button {
+  margin-top: 10px;
 }

@@ -347,3 +347,29 @@ describe("savePageToNotion and duplicates", () => {
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 });
+
+describe("backend URLs that would expose the API token", () => {
+  const insecure: Settings = { backendUrl: "http://api.example.com", apiToken: "test-token" };
+
+  it.each([
+    ["the schema", (fetchImpl: typeof fetch) => requestNotionSchema(insecure, fetchImpl)],
+    ["a duplicate check", (fetchImpl: typeof fetch) => checkDuplicateUrl(insecure, page.url, fetchImpl)],
+    ["a save", (fetchImpl: typeof fetch) => savePageToNotion(insecure, page, fetchImpl)],
+  ])("never sends the token over plain http to another computer (%s)", async (_name, call) => {
+    const fetchImpl = fetchReturning(() => json({}));
+
+    const result = await call(fetchImpl);
+
+    expect(result).toMatchObject({ ok: false, error: { code: "NOT_CONFIGURED" } });
+    expect(result).not.toHaveProperty("uncertain", true);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("uses an https backend", async () => {
+    const fetchImpl = fetchReturning(() => json({ ok: true, schema: makeNotionSchema() }));
+
+    await requestNotionSchema({ backendUrl: "https://api.example.com", apiToken: "t" }, fetchImpl);
+
+    expect(fetchImpl.mock.calls[0]![0]).toBe("https://api.example.com/api/notion/schema");
+  });
+});

@@ -3,13 +3,19 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
     <title>Second Brain Capture settings</title>
+    <!-- Sets the theme before the first paint (no inline script: CSP). -->
+    <script src="../ui/theme-init.js"></script>
+    <link rel="stylesheet" href="../ui/theme.css" />
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
     <header class="page-header">
-      <img src="../icons/icon-48.png" alt="" width="36" height="36" />
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
+          <path d="M7.5 4h9A1.5 1.5 0 0 1 18 5.5V20l-6-3.6L6 20V5.5A1.5 1.5 0 0 1 7.5 4z" fill="currentColor" />
+        </svg>
+      </span>
       <div>
         <h1>Second Brain Capture</h1>
         <p class="muted">Backend connection settings</p>
@@ -27,12 +33,13 @@
             inputmode="url"
             autocomplete="off"
             spellcheck="false"
-            placeholder="http://localhost:3000"
             required
+            aria-describedby="backend-url-hint"
           />
-          <p class="hint">
-            Default: <code>http://localhost:3000</code>. Saving requests host
-            access for this origin.
+          <p id="backend-url-hint" class="hint">
+            Default: <code id="default-backend-url"></code>. Use <code>https://</code>
+            for a hosted backend; plain <code>http://</code> is only accepted for a
+            backend on this computer. Saving asks for access to this address.
           </p>
         </div>
 
@@ -45,9 +52,10 @@
             autocomplete="off"
             spellcheck="false"
             required
+            aria-describedby="api-token-hint"
           />
-          <p class="hint">
-            Must match <code>API_TOKEN</code> in <code>backend/.env</code>.
+          <p id="api-token-hint" class="hint">
+            Must match <code>API_TOKEN</code> in the backend's environment.
             Stored only in this browser profile, never sent to Notion.
           </p>
         </div>

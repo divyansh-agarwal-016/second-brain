@@ -202,7 +202,7 @@ export function errorHint(code: BackendErrorCode): string | null {
     case "UNAUTHORIZED":
       return "Open Settings to check the backend URL and API token.";
     case "BACKEND_UNAVAILABLE":
-      return "Start the backend, then try again.";
+      return "Check that the backend is running and reachable, then try again.";
     case "UNKNOWN_OPTION":
       return "The Notion options may have changed. Reload the options and choose again.";
     case "RATE_LIMITED":

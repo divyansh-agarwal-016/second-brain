@@ -15,6 +15,14 @@ import type {
 } from "../messages";
 import type { PageMetadata } from "../extractors/types";
 import type { PageSite } from "../page/page-info";
+import { getThemePreference, saveThemePreference } from "../storage/theme";
+import {
+  applyTheme,
+  createThemeController,
+  readCachedTheme,
+  SYSTEM_DARK_QUERY,
+  writeCachedTheme,
+} from "../ui/theme";
 import {
   getPreferences,
   resetPreferences,
@@ -60,6 +68,10 @@ const pageExtracting = byId<HTMLParagraphElement>("page-extracting");
 const pageWarning = byId<HTMLParagraphElement>("page-warning");
 const pageError = byId<HTMLParagraphElement>("page-error");
 const siteBadge = byId<HTMLElement>("site-badge");
+const editDetailsButton = byId<HTMLButtonElement>("edit-details");
+const detailsEditor = byId<HTMLDivElement>("details-editor");
+const themeToggle = byId<HTMLButtonElement>("theme-toggle");
+const activity = byId<HTMLDivElement>("activity");
 
 const reviewForm = byId<HTMLFormElement>("review-form");
 const titleInput = byId<HTMLInputElement>("field-title");
@@ -82,12 +94,15 @@ const reloadOptionsButton = byId<HTMLButtonElement>("reload-options");
 const resetPreferencesButton = byId<HTMLButtonElement>("reset-preferences");
 const preferencesStatus = byId<HTMLSpanElement>("preferences-status");
 const saveButton = byId<HTMLButtonElement>("save-button");
+const saveSpinner = byId<HTMLSpanElement>("save-spinner");
+const saveLabel = byId<HTMLSpanElement>("save-label");
 const saveResetButton = byId<HTMLButtonElement>("save-reset");
 const saveResult = byId<HTMLDivElement>("save-result");
 const saveMessage = byId<HTMLParagraphElement>("save-message");
 const saveHint = byId<HTMLParagraphElement>("save-hint");
 const openInNotion = byId<HTMLAnchorElement>("open-in-notion");
-const duplicateActions = byId<HTMLDivElement>("duplicate-actions");
+const duplicateWarning = byId<HTMLElement>("duplicate-warning");
+const duplicateText = byId<HTMLParagraphElement>("duplicate-text");
 const openExisting = byId<HTMLAnchorElement>("open-existing");
 const saveAnywayButton = byId<HTMLButtonElement>("save-anyway");
 const cancelDuplicateButton = byId<HTMLButtonElement>("cancel-duplicate");
@@ -107,6 +122,43 @@ const grantButton = byId<HTMLButtonElement>("grant");
 const settingsButton = byId<HTMLButtonElement>("open-settings");
 
 type BadgeState = "neutral" | "ok" | "warn" | "error";
+
+// --- Theme ---
+
+const pageStorage = () => localStorage;
+const systemDark = matchMedia(SYSTEM_DARK_QUERY);
+
+const themeController = createThemeController({
+  load: getThemePreference,
+  save: saveThemePreference,
+  readCache: () => readCachedTheme(pageStorage),
+  writeCache: (theme) => writeCachedTheme(pageStorage, theme),
+  systemPrefersDark: () => systemDark.matches,
+  watchSystem: (listener) => systemDark.addEventListener("change", listener),
+  render: ({ theme, remembered }) => {
+    applyTheme(document.documentElement, theme);
+    const label = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
+    themeToggle.setAttribute("aria-label", label);
+    themeToggle.title = remembered ? label : `${label} (this choice could not be saved)`;
+  },
+});
+
+themeToggle.addEventListener("click", () => {
+  void themeController.toggle();
+});
+
+void themeController.start();
+
+// --- Activity line under the header ---
+
+type Activity = "page" | "status" | "options" | "save";
+const busy = new Set<Activity>();
+
+function setBusy(task: Activity, isBusy: boolean): void {
+  if (isBusy) busy.add(task);
+  else busy.delete(task);
+  activity.dataset.busy = String(busy.size > 0);
+}
 
 const SITE_LABELS: Record<PageSite, string> = {
   youtube: "YouTube",
@@ -139,6 +191,7 @@ function renderDetails(messages: string[]): void {
 }
 
 function renderPage(response: ActivePageResponse): void {
+  setBusy("page", false);
   pageLoading.hidden = true;
   pageError.hidden = true;
   pageError.textContent = "";
@@ -155,14 +208,11 @@ function renderPage(response: ActivePageResponse): void {
   pageTitle.textContent = page.title;
   pageTitle.hidden = false;
   pageUrl.textContent = page.url;
+  pageUrl.title = page.url;
   pageUrl.hidden = false;
 
   if (page.supported && page.site) {
-    setBadge(
-      siteBadge,
-      SITE_LABELS[page.site],
-      page.site === "generic" ? "neutral" : "ok",
-    );
+    siteBadge.textContent = SITE_LABELS[page.site];
     siteBadge.hidden = false;
     pageNote.hidden = true;
     pageNote.textContent = "";
@@ -326,6 +376,7 @@ function renderChoices(kept: ChoiceValues | null): void {
 
 async function loadOptions(keepChoices: boolean): Promise<void> {
   const request = ++optionsRequest;
+  setBusy("options", true);
   // Read the user's choices before the dropdowns are cleared for loading.
   const kept = keepChoices && choiceOptions ? readChoices() : null;
   lastSchemaResult = null;
@@ -336,6 +387,7 @@ async function loadOptions(keepChoices: boolean): Promise<void> {
   if (request !== optionsRequest) {
     return; // A newer load started.
   }
+  setBusy("options", false);
   preferences = stored;
   lastSchemaResult = result;
   renderChoices(kept);
@@ -349,6 +401,10 @@ function showChoiceError(field: ChoiceField, message: string | undefined): void 
 }
 
 function showFormErrors(errors: Partial<Record<SaveFormField, string>>): void {
+  // Title and URL are edited in the collapsible editor: open it to show why.
+  if (errors.title || errors.url) {
+    setEditorOpen(true);
+  }
   showFieldError("title", errors.title);
   showFieldError("url", errors.url);
   for (const { field } of CHOICE_FIELDS) showChoiceError(field, errors[field]);
@@ -370,7 +426,7 @@ const saveController = createSaveController(
 function updateSaveButton(): void {
   const state = saveController.state;
   saveButton.disabled = reviewForm.hidden || !choiceOptions || !saveController.canSubmit();
-  saveButton.textContent =
+  saveLabel.textContent =
     state.kind === "checking"
       ? "Checking…"
       : state.kind === "saving"
@@ -378,6 +434,7 @@ function updateSaveButton(): void {
         : state.kind === "saved"
           ? "Saved"
           : "Save to Notion";
+  saveSpinner.hidden = !(state.kind === "checking" || state.kind === "saving");
 }
 
 function setFormLocked(locked: boolean): void {
@@ -390,16 +447,22 @@ function setFormLocked(locked: boolean): void {
   retryButton.disabled = locked;
 }
 
+let lastSaveKind: SaveState["kind"] = "idle";
+
 function renderSaveState(state: SaveState): void {
+  const enteringDuplicate = state.kind === "duplicate" && lastSaveKind !== "duplicate";
+  lastSaveKind = state.kind;
+
   // Locked during a duplicate warning too, so Save Anyway saves exactly the
   // details that were checked. Cancel unlocks the form for editing.
   setFormLocked(
     state.kind === "checking" || state.kind === "saving" || state.kind === "duplicate",
   );
+  setBusy("save", state.kind === "checking" || state.kind === "saving");
   saveResetButton.hidden = !(state.kind === "saved" || state.kind === "uncertain");
   openInNotion.hidden = true;
   openInNotion.removeAttribute("href");
-  duplicateActions.hidden = state.kind !== "duplicate";
+  duplicateWarning.hidden = state.kind !== "duplicate";
   openExisting.hidden = true;
   openExisting.removeAttribute("href");
   saveAnywayButton.disabled = state.kind !== "duplicate";
@@ -417,17 +480,21 @@ function renderSaveState(state: SaveState): void {
       saveMessage.textContent = "Checking whether this link is already in Notion…";
       break;
     case "duplicate":
-      saveResult.hidden = false;
-      saveResult.dataset.state = "duplicate";
-      saveMessage.textContent = "This resource already exists in your Content Library.";
-      saveHint.textContent = state.existing.pageUrl
-        ? `Existing page: “${state.existing.title}”.`
-        : `Existing page: “${state.existing.title}”. Its Notion link could not be shown.`;
-      saveHint.hidden = false;
+      saveResult.hidden = true;
+      saveMessage.textContent = "";
+      duplicateText.textContent = state.existing.pageUrl
+        ? `This resource already exists in your Content Library as “${state.existing.title}”.`
+        : `This resource already exists in your Content Library as “${state.existing.title}”. Its Notion link could not be shown.`;
       // Only a validated notion.so / notion.site link is ever opened.
       if (state.existing.pageUrl) {
         openExisting.href = state.existing.pageUrl;
         openExisting.hidden = false;
+      }
+      if (enteringDuplicate) {
+        // Focus the safe choice, never Save Anyway, so a stray Enter cannot
+        // create a duplicate.
+        duplicateWarning.scrollIntoView({ block: "nearest" });
+        (state.existing.pageUrl ? openExisting : cancelDuplicateButton).focus();
       }
       break;
     case "saving":
@@ -469,7 +536,29 @@ function renderSaveState(state: SaveState): void {
       break;
   }
 
+  if (!saveResult.hidden && state.kind !== "checking" && state.kind !== "saving") {
+    saveResult.scrollIntoView({ block: "nearest" });
+  }
   updateSaveButton();
+}
+
+// --- Title and URL: shown in the preview card, edited on request ---
+
+function setEditorOpen(open: boolean): void {
+  detailsEditor.hidden = !open;
+  editDetailsButton.setAttribute("aria-expanded", String(open));
+  editDetailsButton.textContent = open ? "Done" : "Edit";
+  editDetailsButton.setAttribute(
+    "aria-label",
+    open ? "Done editing the title and URL" : "Edit title and URL",
+  );
+}
+
+/** Keeps the preview card in step with the title and URL being saved. */
+function syncPreview(): void {
+  pageTitle.textContent = titleInput.value.trim() || "Untitled";
+  pageUrl.textContent = urlInput.value.trim();
+  pageUrl.title = urlInput.value.trim();
 }
 
 /** Fills the review form from extracted metadata. */
@@ -487,15 +576,18 @@ function showReviewForm(metadata: PageMetadata): void {
   setDetail(publicationRow, publicationValue, metadata.publication);
   setDetail(descriptionRow, descriptionValue, metadata.description);
 
-  // The form's inputs replace the read-only title and URL lines.
-  pageTitle.hidden = true;
-  pageUrl.hidden = true;
+  // The card shows what will be saved; the inputs open with "Edit".
+  syncPreview();
+  setEditorOpen(false);
+  editDetailsButton.hidden = false;
   reviewForm.hidden = false;
   renderChoices(null);
 }
 
 function hideMetadata(): void {
   reviewForm.hidden = true;
+  editDetailsButton.hidden = true;
+  setEditorOpen(false);
   suggestedType = null;
   updateSaveButton();
   pageTitle.hidden = false;
@@ -547,6 +639,7 @@ function renderMetadata(
 }
 
 function renderPageError(message: string): void {
+  setBusy("page", false);
   pageLoading.hidden = true;
   pageInfo.hidden = true;
   pageError.hidden = false;
@@ -554,6 +647,7 @@ function renderPageError(message: string): void {
 }
 
 function renderFailure(message: string): void {
+  setBusy("status", false);
   loadingElement.hidden = true;
   statusList.hidden = false;
   backendUrlElement.textContent = "";
@@ -566,6 +660,7 @@ function renderFailure(message: string): void {
 }
 
 function render(response: StatusResponse): void {
+  setBusy("status", false);
   if (!response.ok) {
     renderFailure(response.error);
     return;
@@ -574,7 +669,6 @@ function render(response: StatusResponse): void {
   const { status } = response;
   loadingElement.hidden = true;
   statusList.hidden = false;
-  backendUrlElement.textContent = status.backendUrl;
   pendingOriginPattern = `${status.backendOrigin}/*`;
 
   if (!status.permissionGranted) {
@@ -601,9 +695,17 @@ function render(response: StatusResponse): void {
     (message): message is string => Boolean(message),
   );
   renderDetails(messages);
+
+  // The address is shown when something needs attention; otherwise it is
+  // available on hover, keeping the footer to one line.
+  const healthy = status.permissionGranted && status.health && status.authenticated === true;
+  backendUrlElement.textContent = healthy ? "" : status.backendUrl;
+  statusList.title = status.backendUrl;
 }
 
 async function refresh(): Promise<void> {
+  setBusy("page", true);
+  setBusy("status", true);
   loadingElement.hidden = false;
   statusList.hidden = true;
   backendUrlElement.textContent = "";
@@ -746,6 +848,8 @@ saveAnywayButton.addEventListener("click", () => {
 
 cancelDuplicateButton.addEventListener("click", () => {
   saveController.reset();
+  // Back to editing: the URL is the likeliest thing to change.
+  setEditorOpen(true);
   urlInput.focus();
 });
 
@@ -757,8 +861,20 @@ reloadOptionsButton.addEventListener("click", () => {
   void loadOptions(true);
 });
 
-titleInput.addEventListener("input", () => validateField("title"));
-urlInput.addEventListener("input", () => validateField("url"));
+titleInput.addEventListener("input", () => {
+  validateField("title");
+  syncPreview();
+});
+urlInput.addEventListener("input", () => {
+  validateField("url");
+  syncPreview();
+});
+
+editDetailsButton.addEventListener("click", () => {
+  const open = detailsEditor.hidden;
+  setEditorOpen(open);
+  if (open) titleInput.focus();
+});
 
 retryButton.addEventListener("click", () => {
   void refresh();

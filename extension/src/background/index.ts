@@ -24,7 +24,7 @@ import type {
   StatusPayload,
   StatusResponse,
 } from "../messages";
-import { backendOriginPattern, getSettings } from "../storage/settings";
+import { backendOriginPattern, backendUrlProblem, getSettings } from "../storage/settings";
 import { toErrorMessage } from "../utils/errors";
 import { checkDuplicateUrl, requestNotionSchema, savePageToNotion } from "./notion-api";
 import { requestYouTubeOEmbed } from "./youtube-oembed";
@@ -140,6 +140,13 @@ async function getStatus(): Promise<StatusResponse> {
       ok: false,
       error: `The saved backend URL is invalid: ${settings.backendUrl}`,
     };
+  }
+
+  // Never send the token to a URL Settings would not accept (for example an
+  // http:// address on another computer saved before HTTPS was required).
+  const problem = backendUrlProblem(settings.backendUrl);
+  if (problem) {
+    return { ok: false, error: `The saved backend URL cannot be used. ${problem}` };
   }
 
   const hasToken = settings.apiToken.length > 0;

@@ -3,205 +3,323 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
     <title>Second Brain Capture</title>
+    <!-- Sets the theme before the first paint (no inline script: CSP). -->
+    <script src="../ui/theme-init.js"></script>
+    <link rel="stylesheet" href="../ui/theme.css" />
     <link rel="stylesheet" href="popup.css" />
   </head>
   <body>
     <header class="app-header">
-      <img src="../icons/icon-32.png" alt="" width="24" height="24" />
-      <h1>Second Brain Capture</h1>
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" focusable="false">
+            <path d="M7.5 4h9A1.5 1.5 0 0 1 18 5.5V20l-6-3.6L6 20V5.5A1.5 1.5 0 0 1 7.5 4z" fill="currentColor" />
+          </svg>
+        </span>
+        <h1 class="brand-name">Second Brain Capture</h1>
+      </div>
+      <div class="header-actions">
+        <button
+          id="theme-toggle"
+          type="button"
+          class="icon-button"
+          aria-label="Switch to dark theme"
+          title="Switch to dark theme"
+        >
+          <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8" />
+            <path
+              d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+            />
+          </svg>
+          <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+            <path
+              d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+        <button
+          id="open-settings"
+          type="button"
+          class="icon-button"
+          aria-label="Settings"
+          title="Settings"
+        >
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+            <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+            <path
+              d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
+      </div>
     </header>
+    <div id="activity" class="activity" data-busy="true" aria-hidden="true"><span></span></div>
 
     <main>
-      <section class="panel" aria-labelledby="page-heading">
-        <h2 id="page-heading">Current page</h2>
+      <section class="preview" aria-labelledby="page-heading">
+        <h2 id="page-heading" class="visually-hidden">Current page</h2>
 
-        <p id="page-loading" class="muted" aria-live="polite">
-          Reading the active tab…
-        </p>
+        <div id="page-loading" class="preview-skeleton" role="status">
+          <span class="visually-hidden">Reading the active tab…</span>
+          <span class="skeleton-line short" aria-hidden="true"></span>
+          <span class="skeleton-line" aria-hidden="true"></span>
+          <span class="skeleton-line medium" aria-hidden="true"></span>
+        </div>
 
         <div id="page-info" hidden>
-          <div class="page-head">
-            <p id="page-title" class="page-title"></p>
-            <span id="site-badge" class="badge" data-state="neutral" hidden></span>
-          </div>
-          <p id="page-url" class="page-url"></p>
-          <p id="page-extracting" class="page-type muted" aria-live="polite" hidden>
+          <button
+            id="edit-details"
+            type="button"
+            class="text-button preview-edit"
+            aria-expanded="false"
+            aria-controls="details-editor"
+            aria-label="Edit title and URL"
+            hidden
+          >
+            Edit
+          </button>
+          <p class="preview-source">
+            <span id="site-badge" class="source-name" hidden></span>
+            <span id="detail-publication-row" class="source-publication" hidden>
+              <span aria-hidden="true">·</span>
+              <span id="detail-publication"></span>
+            </span>
+          </p>
+          <p id="page-title" class="preview-title"></p>
+          <p id="page-url" class="preview-url"></p>
+          <p id="detail-description-row" class="preview-description" hidden>
+            <span id="detail-description"></span>
+          </p>
+          <p id="page-extracting" class="preview-progress" role="status" hidden>
+            <span class="spinner" aria-hidden="true"></span>
             Reading page details…
           </p>
+          <p id="page-warning" class="preview-note" role="status" hidden></p>
+          <p id="page-note" class="preview-note" hidden></p>
+        </div>
 
-          <form id="review-form" class="review" novalidate hidden>
-            <div class="field">
-              <label for="field-title">Title</label>
-              <input
-                id="field-title"
-                name="title"
-                type="text"
-                autocomplete="off"
-                required
-                aria-describedby="field-title-error"
-              />
-              <p id="field-title-error" class="field-error" hidden></p>
-            </div>
+        <p id="page-error" class="preview-error" role="status" hidden></p>
+      </section>
 
-            <div class="field">
-              <label for="field-url">URL</label>
-              <input
-                id="field-url"
-                name="url"
-                type="url"
-                inputmode="url"
-                autocomplete="off"
-                spellcheck="false"
-                required
-                aria-describedby="field-url-error"
-              />
-              <p id="field-url-error" class="field-error" hidden></p>
-            </div>
+      <section
+        id="duplicate-warning"
+        class="notice notice-duplicate"
+        aria-labelledby="duplicate-heading"
+        hidden
+      >
+        <span class="notice-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="16" height="16" focusable="false">
+            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" />
+            <path d="M12 7.5v5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            <circle cx="12" cy="16.3" r="1.2" fill="currentColor" />
+          </svg>
+        </span>
+        <div class="notice-body">
+          <h2 id="duplicate-heading" class="notice-title">Already in your library.</h2>
+          <p id="duplicate-text" class="notice-text"></p>
+          <div id="duplicate-actions" class="notice-actions">
+            <a
+              id="open-existing"
+              class="button secondary"
+              href="#"
+              target="_blank"
+              rel="noopener noreferrer"
+              hidden
+            >
+              Open Existing
+            </a>
+            <button id="save-anyway" type="button">Save Anyway</button>
+          </div>
+        </div>
+        <button
+          id="cancel-duplicate"
+          type="button"
+          class="icon-button notice-dismiss"
+          aria-label="Cancel and edit the details"
+          title="Cancel"
+        >
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
+            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </button>
+      </section>
 
-            <p id="options-status" class="field-hint" role="status"></p>
-            <button id="reload-options" type="button" class="secondary small" hidden>
-              Reload options
-            </button>
-            <div class="preferences-row">
-              <button id="reset-preferences" type="button" class="secondary small">
-                Reset preferences
-              </button>
-              <span id="preferences-status" class="field-hint" role="status" aria-live="polite"></span>
-            </div>
+      <form id="review-form" class="review" novalidate hidden>
+        <div id="details-editor" class="details-editor" hidden>
+          <div class="field">
+            <label for="field-title">Title</label>
+            <input
+              id="field-title"
+              name="title"
+              type="text"
+              autocomplete="off"
+              required
+              aria-describedby="field-title-error"
+            />
+            <p id="field-title-error" class="field-error" hidden></p>
+          </div>
 
-            <div class="field">
-              <label for="field-type">Type</label>
+          <div class="field">
+            <label for="field-url">URL</label>
+            <input
+              id="field-url"
+              name="url"
+              type="url"
+              inputmode="url"
+              autocomplete="off"
+              spellcheck="false"
+              required
+              aria-describedby="field-url-error"
+            />
+            <p id="field-url-error" class="field-error" hidden></p>
+          </div>
+        </div>
+
+        <div class="options-bar">
+          <p id="options-status" class="options-status" role="status"></p>
+          <button id="reload-options" type="button" class="text-button" hidden>
+            Reload options
+          </button>
+        </div>
+
+        <div class="field-grid">
+          <div class="field">
+            <label for="field-type">Type</label>
+            <span class="select">
               <select
                 id="field-type"
                 name="type"
                 required
                 aria-describedby="field-type-hint field-type-error"
               ></select>
-              <p id="field-type-hint" class="field-hint"></p>
-              <p id="field-type-error" class="field-error" hidden></p>
-            </div>
+            </span>
+            <p id="field-type-error" class="field-error" hidden></p>
+          </div>
 
-            <div class="field">
-              <label for="field-status">Status</label>
+          <div class="field">
+            <label for="field-status">Status</label>
+            <span class="select">
               <select id="field-status" name="status" required aria-describedby="field-status-error"></select>
-              <p id="field-status-error" class="field-error" hidden></p>
-            </div>
+            </span>
+            <p id="field-status-error" class="field-error" hidden></p>
+          </div>
 
-            <div class="field">
-              <label for="field-category">Category</label>
+          <div class="field">
+            <label for="field-category">Category</label>
+            <span class="select">
               <select
                 id="field-category"
                 name="category"
                 required
                 aria-describedby="field-category-error"
               ></select>
-              <p id="field-category-error" class="field-error" hidden></p>
-            </div>
+            </span>
+            <p id="field-category-error" class="field-error" hidden></p>
+          </div>
 
-            <div class="field">
-              <label for="field-next-action">Next Action</label>
+          <div class="field">
+            <label for="field-next-action">Next Action</label>
+            <span class="select">
               <select
                 id="field-next-action"
                 name="nextAction"
                 required
                 aria-describedby="field-next-action-error"
               ></select>
-              <p id="field-next-action-error" class="field-error" hidden></p>
-            </div>
+            </span>
+            <p id="field-next-action-error" class="field-error" hidden></p>
+          </div>
+        </div>
+        <div class="choices-footer">
+          <p id="field-type-hint" class="field-hint"></p>
+          <button id="reset-preferences" type="button" class="text-button">
+            Reset preferences
+          </button>
+        </div>
+        <p id="preferences-status" class="preferences-status" role="status" aria-live="polite"></p>
 
-            <div class="field">
-              <label for="field-why-saved">Why Saved? <span class="muted">(optional)</span></label>
-              <textarea
-                id="field-why-saved"
-                name="whySaved"
-                rows="2"
-                maxlength="2000"
-                aria-describedby="field-why-saved-error"
-              ></textarea>
-              <p id="field-why-saved-error" class="field-error" hidden></p>
-            </div>
+        <div class="field">
+          <label for="field-why-saved">Why are you saving this? <span class="optional">Optional</span></label>
+          <textarea
+            id="field-why-saved"
+            name="whySaved"
+            rows="2"
+            maxlength="2000"
+            placeholder="Note for your future self…"
+            aria-describedby="field-why-saved-error"
+          ></textarea>
+          <p id="field-why-saved-error" class="field-error" hidden></p>
+        </div>
 
-            <dl class="review-details">
-              <div id="detail-publication-row" class="review-detail" hidden>
-                <dt>Publication</dt>
-                <dd id="detail-publication"></dd>
-              </div>
-              <div id="detail-description-row" class="review-detail" hidden>
-                <dt>Description</dt>
-                <dd id="detail-description" class="review-description"></dd>
-              </div>
-            </dl>
+        <button id="save-button" type="submit" class="save-button" disabled>
+          <span id="save-spinner" class="spinner" aria-hidden="true" hidden></span>
+          <span id="save-label">Save to Notion</span>
+        </button>
 
-            <div class="save-actions">
-              <button id="save-button" type="submit" disabled>Save to Notion</button>
+        <div id="save-result" class="save-result" role="status" aria-live="polite" hidden>
+          <span class="save-result-icon" aria-hidden="true"></span>
+          <div class="save-result-body">
+            <p id="save-message"></p>
+            <p id="save-hint" class="save-hint" hidden></p>
+            <div class="save-result-actions">
+              <a
+                id="open-in-notion"
+                class="button secondary"
+                href="#"
+                target="_blank"
+                rel="noopener noreferrer"
+                hidden
+              >
+                Open in Notion
+              </a>
               <button id="save-reset" type="button" class="secondary" hidden>
                 Enable saving again
               </button>
             </div>
-            <div id="save-result" class="save-result" role="status" aria-live="polite" hidden>
-              <p id="save-message"></p>
-              <p id="save-hint" class="muted" hidden></p>
-              <a id="open-in-notion" href="#" target="_blank" rel="noopener noreferrer" hidden>
-                Open in Notion
-              </a>
-              <div id="duplicate-actions" class="duplicate-actions" hidden>
-                <a
-                  id="open-existing"
-                  class="link-button"
-                  href="#"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  hidden
-                >
-                  Open Existing
-                </a>
-                <button id="save-anyway" type="button">Save Anyway</button>
-                <button id="cancel-duplicate" type="button" class="secondary">Cancel</button>
-              </div>
-            </div>
-          </form>
-          <p id="page-warning" class="page-note" role="status" hidden></p>
-          <p id="page-note" class="page-note" hidden></p>
+          </div>
         </div>
 
-        <p id="page-error" class="page-error" role="status" hidden></p>
-      </section>
+      </form>
+    </main>
 
-      <section class="panel" aria-labelledby="connection-heading">
-        <h2 id="connection-heading">Connection</h2>
-
-        <p id="loading" class="muted" aria-live="polite">Checking backend…</p>
-
+    <footer class="connection" aria-labelledby="connection-heading">
+      <h2 id="connection-heading" class="visually-hidden">Connection</h2>
+      <div class="connection-row">
+        <p id="loading" class="connection-loading" role="status">
+          <span class="spinner" aria-hidden="true"></span>
+          Checking backend…
+        </p>
         <dl id="status-list" class="status-list" aria-live="polite" hidden>
-          <div class="status-row">
+          <div class="status-item">
             <dt>Backend</dt>
-            <dd id="backend-status" class="badge" data-state="neutral">Unknown</dd>
+            <dd id="backend-status" class="status" data-state="neutral">Unknown</dd>
           </div>
-          <div class="status-row">
-            <dt>API token</dt>
-            <dd id="token-status" class="badge" data-state="neutral">Unknown</dd>
+          <div class="status-item">
+            <dt>Token</dt>
+            <dd id="token-status" class="status" data-state="neutral">Unknown</dd>
           </div>
         </dl>
-
-        <p id="backend-url" class="endpoint"></p>
-        <ul id="details" class="details" aria-live="polite" hidden></ul>
-
-        <div class="actions">
-          <button id="retry" type="button" class="secondary">Retry</button>
-          <button id="grant" type="button" class="secondary" hidden>
-            Grant host access
-          </button>
-          <button id="open-settings" type="button">Settings</button>
-        </div>
-      </section>
-
-      <p class="note muted">
-        Review the details, choose the Notion fields, and save. Each save creates
-        a new page in your Content Library.
-      </p>
-    </main>
+        <button id="retry" type="button" class="text-button">Retry</button>
+      </div>
+      <p id="backend-url" class="endpoint"></p>
+      <ul id="details" class="connection-details" aria-live="polite" hidden></ul>
+      <button id="grant" type="button" class="secondary grant-button" hidden>
+        Grant host access
+      </button>
+    </footer>
 
     <script src="popup.js"></script>
   </body>

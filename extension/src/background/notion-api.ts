@@ -14,6 +14,7 @@ import type {
   NotionSchemaResult,
   SavePageResult,
 } from "../messages";
+import { backendUrlProblem } from "../storage/backend-url";
 import type { Settings } from "../storage/settings";
 
 /**
@@ -41,6 +42,13 @@ function endpoint(settings: Settings, path: string): Endpoint {
         code: "NOT_CONFIGURED",
         message: "No API token is saved. Open Settings and add the backend API token.",
       },
+    };
+  }
+  const problem = backendUrlProblem(settings.backendUrl);
+  if (problem) {
+    return {
+      ok: false,
+      error: { code: "NOT_CONFIGURED", message: `${problem} Check it in Settings.` },
     };
   }
   try {

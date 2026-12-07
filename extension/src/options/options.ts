@@ -1,11 +1,20 @@
 import { browser } from "../compat/browser";
+import { DEFAULT_BACKEND_URL } from "../config";
 import {
   backendOriginPattern,
+  backendUrlProblem,
   getSettings,
-  isValidBackendUrl,
   normalizeBackendUrl,
   saveSettings,
 } from "../storage/settings";
+import { getThemePreference, saveThemePreference } from "../storage/theme";
+import {
+  applyTheme,
+  createThemeController,
+  readCachedTheme,
+  SYSTEM_DARK_QUERY,
+  writeCachedTheme,
+} from "../ui/theme";
 import { toErrorMessage } from "../utils/errors";
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -21,6 +30,22 @@ const backendUrlInput = byId<HTMLInputElement>("backend-url");
 const apiTokenInput = byId<HTMLInputElement>("api-token");
 const saveButton = byId<HTMLButtonElement>("save");
 const messageElement = byId<HTMLParagraphElement>("message");
+const defaultUrlElement = byId<HTMLElement>("default-backend-url");
+
+defaultUrlElement.textContent = DEFAULT_BACKEND_URL;
+backendUrlInput.placeholder = DEFAULT_BACKEND_URL;
+
+// The theme chosen in the popup applies here too (no toggle on this page).
+const systemDark = matchMedia(SYSTEM_DARK_QUERY);
+void createThemeController({
+  load: getThemePreference,
+  save: saveThemePreference,
+  readCache: () => readCachedTheme(() => localStorage),
+  writeCache: (theme) => writeCachedTheme(() => localStorage, theme),
+  systemPrefersDark: () => systemDark.matches,
+  watchSystem: (listener) => systemDark.addEventListener("change", listener),
+  render: ({ theme }) => applyTheme(document.documentElement, theme),
+}).start();
 
 function showMessage(text: string, state: "ok" | "error"): void {
   messageElement.textContent = text;
@@ -55,17 +80,15 @@ async function save(): Promise<void> {
   const backendUrl = normalizeBackendUrl(backendUrlInput.value);
   const apiToken = apiTokenInput.value.trim();
 
-  if (!isValidBackendUrl(backendUrl)) {
-    showMessage(
-      "Enter a complete http:// or https:// backend URL, for example http://localhost:3000.",
-      "error",
-    );
+  const problem = backendUrlProblem(backendUrl);
+  if (problem) {
+    showMessage(problem, "error");
     backendUrlInput.focus();
     return;
   }
 
   if (!apiToken) {
-    showMessage("Enter the API token from backend/.env.", "error");
+    showMessage("Enter the backend's API token (API_TOKEN in its environment).", "error");
     apiTokenInput.focus();
     return;
   }

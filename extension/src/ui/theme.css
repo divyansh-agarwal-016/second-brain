@@ -1,0 +1,275 @@
+/*
+ * Design tokens shared by the popup and the options page.
+ *
+ * <html data-theme="light|dark"> selects the palette. theme-init.js sets it
+ * before the first paint: the user's choice from the header toggle, or else
+ * the system's prefers-color-scheme. Light is the fallback without script.
+ */
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f6f3ed;
+  --surface: #ffffff;
+  --surface-raised: #fbf9f5;
+  --input-bg: #ffffff;
+  --input-bg-disabled: #f1ede5;
+  --border: #e3ddd1;
+  --border-strong: #cfc7b8;
+  --text: #1f1d1a;
+  --text-muted: #6a655c;
+  --text-faint: #6f6a61;
+  --accent: #1f1d1a;
+  --accent-hover: #34312c;
+  --accent-text: #f6f3ed;
+  --accent-soft: rgba(31, 29, 26, 0.07);
+  --focus: #1f1d1a;
+  --ok-bg: #edf5ec;
+  --ok-border: #cfe3cc;
+  --ok-text: #24592c;
+  --warn-bg: #fbf4e2;
+  --warn-border: #ead9ae;
+  --warn-text: #5d4613;
+  --warn-icon-bg: #f1e3bd;
+  --error-bg: #fbeeec;
+  --error-border: #efcfca;
+  --error-text: #8c2b22;
+  --skeleton: #ece7de;
+  --scrollbar: #cfc7b8;
+  --shadow: 0 1px 2px rgba(31, 29, 26, 0.05);
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #141414;
+  --surface: #1b1b1b;
+  --surface-raised: #202020;
+  --input-bg: #1e1e1e;
+  --input-bg-disabled: #181818;
+  --border: #2b2b2b;
+  --border-strong: #3a3a3a;
+  --text: #ece5d5;
+  --text-muted: #a39d91;
+  --text-faint: #908a7f;
+  --accent: #ebe3cf;
+  --accent-hover: #f6efdd;
+  --accent-text: #171717;
+  --accent-soft: rgba(235, 227, 207, 0.08);
+  --focus: #ebe3cf;
+  --ok-bg: #16211a;
+  --ok-border: #24382a;
+  --ok-text: #9fd2a8;
+  --warn-bg: #1f1b12;
+  --warn-border: #3b3322;
+  --warn-text: #e9d7ab;
+  --warn-icon-bg: #2f291b;
+  --error-bg: #241614;
+  --error-border: #45231f;
+  --error-text: #f0aaa1;
+  --skeleton: #2c2c2c;
+  --scrollbar: #3a3a3a;
+  --shadow: none;
+}
+
+:root {
+  --radius-sm: 8px;
+  --radius: 10px;
+  --radius-lg: 14px;
+  --control-height: 38px;
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  scrollbar-color: var(--scrollbar) transparent;
+  scrollbar-width: thin;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--bg);
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- Buttons ------------------------------------------------------------ */
+
+button,
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease,
+    color 120ms ease,
+    opacity 120ms ease;
+}
+
+button:hover:not(:disabled),
+.button:hover {
+  background: var(--accent-hover);
+}
+
+button.secondary,
+.button.secondary {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+button.secondary:hover:not(:disabled),
+.button.secondary:hover {
+  background: var(--accent-soft);
+}
+
+button.text-button {
+  min-height: 0;
+  padding: 2px 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+button.text-button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--text);
+}
+
+button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* --- Form controls ------------------------------------------------------ */
+
+input,
+select,
+textarea {
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--input-bg);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+  transition: border-color 120ms ease;
+}
+
+input,
+select {
+  height: var(--control-height);
+  padding: 0 11px;
+}
+
+textarea {
+  padding: 9px 11px;
+  resize: vertical;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--text-faint);
+  opacity: 1;
+}
+
+input:hover:not(:disabled):not([readonly]),
+select:hover:not(:disabled),
+textarea:hover:not([readonly]) {
+  border-color: var(--border-strong);
+}
+
+input[readonly],
+textarea[readonly],
+select:disabled {
+  background: var(--input-bg-disabled);
+  color: var(--text-muted);
+}
+
+[aria-invalid="true"] {
+  border-color: var(--error-text) !important;
+}
+
+option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* --- Motion ------------------------------------------------------------- */
+
+.spinner {
+  display: inline-block;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  vertical-align: -2px;
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

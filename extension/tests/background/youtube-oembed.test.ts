@@ -121,3 +121,14 @@ describe("requestYouTubeOEmbed", () => {
     ).toBeNull();
   });
 });
+
+describe("requestYouTubeOEmbed and insecure backend URLs", () => {
+  it("does not send the token over plain http to another computer", async () => {
+    const fetchImpl = mockFetch(jsonResponse(okBody));
+
+    expect(
+      await requestYouTubeOEmbed({ backendUrl: "http://api.example.com", apiToken: "t" }, VIDEO, fetchImpl),
+    ).toBeNull();
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});

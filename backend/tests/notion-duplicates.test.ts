@@ -20,7 +20,7 @@ import { candidateFilter } from "../src/services/notion/notion-duplicates";
 
 const API_TOKEN = "test-token";
 const NOTION_TOKEN = "ntn_test_secret_never_shown";
-const DATABASE_UUID = "25cbf359-6d2d-8274-84f7-81c50bffff43";
+const DATABASE_UUID = "0f1e2d3c-4b5a-4697-8877-665544332211";
 const DATA_SOURCE_ID = "5a4bf359-6d2d-8363-83d4-07c8d520290a";
 const NEW_PAGE_ID = "99999999-2222-4333-8444-555555555555";
 
