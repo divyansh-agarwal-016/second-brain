@@ -1,49 +1,77 @@
-/* Options page layout. Colours and controls come from ../ui/theme.css. */
+/* Settings page layout. Colours, controls and surfaces come from ../ui/theme.css. */
 
 body {
-  max-width: 640px;
-  margin: 0 auto;
-  padding: 36px 20px 48px;
-  font-size: 15px;
+  min-height: 100vh;
+  font-size: 14px;
   line-height: 1.5;
 }
 
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-bottom: 24px;
+.shell {
+  max-width: 600px;
+  margin: 0 auto;
+  padding: 40px 20px 56px;
 }
 
-.brand-mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-text);
+/* --- Header ------------------------------------------------------------- */
+
+.page-header {
+  margin-bottom: 22px;
+}
+
+.brand .brand-mark {
+  width: 22px;
+  height: 22px;
+}
+
+.brand-name {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.brand-sub {
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 h1 {
+  margin: 20px 0 0;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+
+.lede {
+  margin: 6px 0 0;
+  color: var(--text-muted);
+  font-size: 14.5px;
+}
+
+/* --- Panel -------------------------------------------------------------- */
+
+.panel {
+  padding: 22px 22px 20px;
+}
+
+.panel-head {
+  margin-bottom: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.panel-head h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: 15px;
   font-weight: 650;
   letter-spacing: -0.01em;
 }
 
-.page-header p {
-  margin: 2px 0 0;
-  font-size: 14px;
-}
-
-.panel {
-  padding: 22px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+.panel-head p {
+  margin: 4px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
 }
 
 .field {
@@ -52,54 +80,77 @@ h1 {
 }
 
 .field + .field {
-  margin-top: 22px;
+  margin-top: 20px;
 }
 
 label {
-  color: var(--text-muted);
-  font-size: 11px;
+  color: var(--text);
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
 }
 
 input {
   height: 42px;
+  padding: 0 14px;
   font-size: 14px;
 }
 
 .hint {
   margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 1.55;
 }
 
 code {
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: var(--accent-soft);
-  font-size: 0.92em;
+  padding: 1px 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 6px;
+  background: var(--glass-soft);
+  color: var(--text);
+  font-family: ui-monospace, "SF Mono", "Cascadia Code", "JetBrains Mono", Menlo, Consolas, monospace;
+  font-size: 0.88em;
   overflow-wrap: anywhere;
 }
 
 .actions {
   display: flex;
+  justify-content: flex-end;
   gap: 10px;
   margin-top: 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--hairline);
 }
 
 .actions button {
+  min-width: 140px;
   min-height: 40px;
-  padding: 8px 18px;
+  padding: 0 20px;
   font-size: 14px;
+  box-shadow: var(--raised-shadow);
 }
 
+/* --- Feedback ----------------------------------------------------------- */
+
 .message {
+  position: relative;
   margin: 16px 0 0;
-  padding: 10px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  font-size: 14px;
+  padding: 11px 14px 11px 34px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  font-size: 13.5px;
+  animation: appear 200ms var(--ease);
+}
+
+.message::before {
+  position: absolute;
+  top: 17px;
+  left: 14px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
 }
 
 .message[data-state="ok"] {
@@ -108,17 +159,57 @@ code {
   color: var(--ok-text);
 }
 
+.message[data-state="ok"]::before {
+  background: var(--ok);
+}
+
 .message[data-state="error"] {
   border-color: var(--error-border);
   background: var(--error-bg);
   color: var(--error-text);
 }
 
-.muted {
-  color: var(--text-muted);
+.message[data-state="error"]::before {
+  background: var(--error);
 }
 
+/* --- Note --------------------------------------------------------------- */
+
 .note {
-  margin: 14px 2px 0;
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-top: 14px;
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius);
+  background: var(--glass-soft);
+  color: var(--text-muted);
   font-size: 13px;
+}
+
+.note p {
+  margin: 0;
+}
+
+.note-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  background: var(--glass-strong);
+  color: var(--text);
+}
+
+@media (max-width: 480px) {
+  .shell {
+    padding-top: 24px;
+  }
+
+  .actions button {
+    width: 100%;
+  }
 }

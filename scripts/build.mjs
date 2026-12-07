@@ -116,6 +116,17 @@ for (const [from, to] of filesToCopy) {
   await copyFile(from, to);
 }
 
+// Chrome-only popup spacing (see the file's header). Appended rather than
+// linked, so popup.html is shared and the Firefox build is unaffected.
+if (target === "chrome") {
+  const popupCss = path.join(outDir, "popup", "popup.css");
+  const chromeCss = await readFile(
+    path.join(rootDir, "extension", "src", "popup", "popup.chrome.css"),
+    "utf8",
+  );
+  await writeFile(popupCss, `${await readFile(popupCss, "utf8")}\n${chromeCss}`);
+}
+
 await cp(
   path.join(rootDir, "extension", "assets", "icons"),
   path.join(outDir, "icons"),

@@ -10,68 +10,89 @@
     <link rel="stylesheet" href="options.css" />
   </head>
   <body>
-    <header class="page-header">
-      <span class="brand-mark" aria-hidden="true">
-        <svg viewBox="0 0 24 24" width="20" height="20" focusable="false">
-          <path d="M7.5 4h9A1.5 1.5 0 0 1 18 5.5V20l-6-3.6L6 20V5.5A1.5 1.5 0 0 1 7.5 4z" fill="currentColor" />
-        </svg>
-      </span>
-      <div>
-        <h1>Second Brain Capture</h1>
-        <p class="muted">Backend connection settings</p>
-      </div>
-    </header>
+    <div class="shell">
+      <header class="page-header">
+        <div class="chip brand">
+          <span class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="12" height="12" focusable="false">
+              <path d="M7.5 4h9A1.5 1.5 0 0 1 18 5.5V20l-6-3.6L6 20V5.5A1.5 1.5 0 0 1 7.5 4z" fill="currentColor" />
+            </svg>
+          </span>
+          <span class="brand-name">Second Brain <span class="brand-sub">Capture</span></span>
+        </div>
+        <h1>Settings</h1>
+        <p class="lede">Connect the extension to your Second Brain backend.</p>
+      </header>
 
-    <main>
-      <form id="settings-form" class="panel" novalidate>
-        <div class="field">
-          <label for="backend-url">Backend URL</label>
-          <input
-            id="backend-url"
-            name="backendUrl"
-            type="url"
-            inputmode="url"
-            autocomplete="off"
-            spellcheck="false"
-            required
-            aria-describedby="backend-url-hint"
-          />
-          <p id="backend-url-hint" class="hint">
-            Default: <code id="default-backend-url"></code>. Use <code>https://</code>
-            for a hosted backend; plain <code>http://</code> is only accepted for a
-            backend on this computer. Saving asks for access to this address.
+      <main>
+        <form id="settings-form" class="panel glass" novalidate aria-labelledby="connection-heading">
+          <div class="panel-head">
+            <h2 id="connection-heading">Backend connection</h2>
+            <p>Where saved pages are sent, and the token that proves the request is yours.</p>
+          </div>
+
+          <div class="field">
+            <label for="backend-url">Backend URL</label>
+            <input
+              id="backend-url"
+              name="backendUrl"
+              type="url"
+              inputmode="url"
+              autocomplete="off"
+              spellcheck="false"
+              required
+              aria-describedby="backend-url-hint"
+            />
+            <p id="backend-url-hint" class="hint">
+              Default: <code id="default-backend-url"></code>. Use <code>https://</code>
+              for a hosted backend; plain <code>http://</code> is only accepted for a
+              backend on this computer. Saving asks for access to this address.
+            </p>
+          </div>
+
+          <div class="field">
+            <label for="api-token">API token</label>
+            <input
+              id="api-token"
+              name="apiToken"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              required
+              aria-describedby="api-token-hint"
+            />
+            <p id="api-token-hint" class="hint">
+              Must match <code>API_TOKEN</code> in the backend's environment.
+              Stored only in this browser profile, never sent to Notion.
+            </p>
+          </div>
+
+          <div class="actions">
+            <button id="save" type="submit">Save settings</button>
+          </div>
+
+          <p id="message" class="message" role="status" aria-live="polite" hidden></p>
+        </form>
+
+        <aside class="note">
+          <span class="note-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="14" height="14" focusable="false">
+              <path
+                d="M12 3l7 3v5.5c0 4.2-2.9 7.9-7 9.5-4.1-1.6-7-5.3-7-9.5V6l7-3z"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linejoin="round"
+              />
+            </svg>
+          </span>
+          <p>
+            The Notion token stays in the backend environment. This page only stores
+            the backend URL and the API token used to call it.
           </p>
-        </div>
-
-        <div class="field">
-          <label for="api-token">API token</label>
-          <input
-            id="api-token"
-            name="apiToken"
-            type="password"
-            autocomplete="off"
-            spellcheck="false"
-            required
-            aria-describedby="api-token-hint"
-          />
-          <p id="api-token-hint" class="hint">
-            Must match <code>API_TOKEN</code> in the backend's environment.
-            Stored only in this browser profile, never sent to Notion.
-          </p>
-        </div>
-
-        <div class="actions">
-          <button id="save" type="submit">Save settings</button>
-        </div>
-
-        <p id="message" class="message" role="status" aria-live="polite" hidden></p>
-      </form>
-
-      <p class="note muted">
-        The Notion token stays in the backend environment. This page only stores
-        the backend URL and the API token used to call it.
-      </p>
-    </main>
+        </aside>
+      </main>
+    </div>
 
     <script src="options.js"></script>
   </body>

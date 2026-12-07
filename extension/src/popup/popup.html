@@ -11,13 +11,13 @@
   </head>
   <body>
     <header class="app-header">
-      <div class="brand">
+      <div class="chip brand">
         <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="16" height="16" focusable="false">
+          <svg viewBox="0 0 24 24" width="12" height="12" focusable="false">
             <path d="M7.5 4h9A1.5 1.5 0 0 1 18 5.5V20l-6-3.6L6 20V5.5A1.5 1.5 0 0 1 7.5 4z" fill="currentColor" />
           </svg>
         </span>
-        <h1 class="brand-name">Second Brain Capture</h1>
+        <h1 class="brand-name">Second Brain <span class="brand-sub">Capture</span></h1>
       </div>
       <div class="header-actions">
         <button
@@ -27,7 +27,7 @@
           aria-label="Switch to dark theme"
           title="Switch to dark theme"
         >
-          <svg class="icon-sun" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+          <svg class="icon-sun" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
             <circle cx="12" cy="12" r="4" fill="none" stroke="currentColor" stroke-width="1.8" />
             <path
               d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"
@@ -36,7 +36,7 @@
               stroke-linecap="round"
             />
           </svg>
-          <svg class="icon-moon" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+          <svg class="icon-moon" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
             <path
               d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"
               fill="none"
@@ -53,7 +53,7 @@
           aria-label="Settings"
           title="Settings"
         >
-          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false">
+          <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true" focusable="false">
             <circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="1.8" />
             <path
               d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"
@@ -69,7 +69,7 @@
     <div id="activity" class="activity" data-busy="true" aria-hidden="true"><span></span></div>
 
     <main>
-      <section class="preview" aria-labelledby="page-heading">
+      <section class="preview glass" aria-labelledby="page-heading">
         <h2 id="page-heading" class="visually-hidden">Current page</h2>
 
         <div id="page-loading" class="preview-skeleton" role="status">
@@ -80,24 +80,25 @@
         </div>
 
         <div id="page-info" hidden>
-          <button
-            id="edit-details"
-            type="button"
-            class="text-button preview-edit"
-            aria-expanded="false"
-            aria-controls="details-editor"
-            aria-label="Edit title and URL"
-            hidden
-          >
-            Edit
-          </button>
-          <p class="preview-source">
-            <span id="site-badge" class="source-name" hidden></span>
-            <span id="detail-publication-row" class="source-publication" hidden>
-              <span aria-hidden="true">·</span>
-              <span id="detail-publication"></span>
-            </span>
-          </p>
+          <div class="preview-top">
+            <p class="preview-source">
+              <span id="site-badge" class="source-name" hidden></span>
+              <span id="detail-publication-row" class="source-publication" hidden>
+                <span id="detail-publication"></span>
+              </span>
+            </p>
+            <button
+              id="edit-details"
+              type="button"
+              class="text-button preview-edit"
+              aria-expanded="false"
+              aria-controls="details-editor"
+              aria-label="Edit title and URL"
+              hidden
+            >
+              Edit
+            </button>
+          </div>
           <p id="page-title" class="preview-title"></p>
           <p id="page-url" class="preview-url"></p>
           <p id="detail-description-row" class="preview-description" hidden>
@@ -121,14 +122,13 @@
         hidden
       >
         <span class="notice-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="16" height="16" focusable="false">
-            <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8" />
-            <path d="M12 7.5v5.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
-            <circle cx="12" cy="16.3" r="1.2" fill="currentColor" />
+          <svg viewBox="0 0 24 24" width="14" height="14" focusable="false">
+            <path d="M12 7.5v5.5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
+            <circle cx="12" cy="16.6" r="1.3" fill="currentColor" />
           </svg>
         </span>
         <div class="notice-body">
-          <h2 id="duplicate-heading" class="notice-title">Already in your library.</h2>
+          <h2 id="duplicate-heading" class="notice-title">Already in your library</h2>
           <p id="duplicate-text" class="notice-text"></p>
           <div id="duplicate-actions" class="notice-actions">
             <a
@@ -151,14 +151,14 @@
           aria-label="Cancel and edit the details"
           title="Cancel"
         >
-          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
-            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true" focusable="false">
+            <path d="M6 6l12 12M18 6L6 18" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" />
           </svg>
         </button>
       </section>
 
       <form id="review-form" class="review" novalidate hidden>
-        <div id="details-editor" class="details-editor" hidden>
+        <div id="details-editor" class="details-editor glass" hidden>
           <div class="field">
             <label for="field-title">Title</label>
             <input
@@ -190,12 +190,14 @@
 
         <div class="options-bar">
           <p id="options-status" class="options-status" role="status"></p>
-          <button id="reload-options" type="button" class="text-button" hidden>
+          <button id="reload-options" type="button" class="secondary small" hidden>
             Reload options
           </button>
         </div>
 
-        <div class="field-grid">
+        <!-- Notion properties: one row each, label beside a full-width select,
+             so long option names such as "Implement/Build Project" fit. -->
+        <div class="field-grid glass">
           <div class="field">
             <label for="field-type">Type</label>
             <span class="select">
@@ -251,23 +253,27 @@
         </div>
         <p id="preferences-status" class="preferences-status" role="status" aria-live="polite"></p>
 
-        <div class="field">
+        <div class="field field-note">
           <label for="field-why-saved">Why are you saving this? <span class="optional">Optional</span></label>
           <textarea
             id="field-why-saved"
             name="whySaved"
             rows="2"
             maxlength="2000"
-            placeholder="Note for your future self…"
+            placeholder="A note for your future self…"
             aria-describedby="field-why-saved-error"
           ></textarea>
           <p id="field-why-saved-error" class="field-error" hidden></p>
         </div>
 
-        <button id="save-button" type="submit" class="save-button" disabled>
-          <span id="save-spinner" class="spinner" aria-hidden="true" hidden></span>
-          <span id="save-label">Save to Notion</span>
-        </button>
+        <!-- Sticks to the bottom edge while the form scrolls, so a long note
+             never pushes Save to Notion out of view. -->
+        <div class="save-bar">
+          <button id="save-button" type="submit" class="save-button" disabled>
+            <span id="save-spinner" class="spinner" aria-hidden="true" hidden></span>
+            <span id="save-label">Save to Notion</span>
+          </button>
+        </div>
 
         <div id="save-result" class="save-result" role="status" aria-live="polite" hidden>
           <span class="save-result-icon" aria-hidden="true"></span>
@@ -291,7 +297,6 @@
             </div>
           </div>
         </div>
-
       </form>
     </main>
 
@@ -312,7 +317,18 @@
             <dd id="token-status" class="status" data-state="neutral">Unknown</dd>
           </div>
         </dl>
-        <button id="retry" type="button" class="text-button">Retry</button>
+        <button id="retry" type="button" class="icon-button" aria-label="Retry" title="Retry">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false">
+            <path
+              d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3M19.5 4.5v4h-4"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            />
+          </svg>
+        </button>
       </div>
       <p id="backend-url" class="endpoint"></p>
       <ul id="details" class="connection-details" aria-live="polite" hidden></ul>

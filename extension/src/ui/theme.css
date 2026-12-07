@@ -1,5 +1,8 @@
 /*
- * Design tokens shared by the popup and the options page.
+ * Design system shared by the popup and the settings page: a floating glass
+ * HUD. Layered translucent surfaces over a graphite (dark) or porcelain
+ * (light) backdrop, hairline borders, pill-shaped controls, and colour kept
+ * for meaning: green for done, amber for "look first", red for failed.
  *
  * <html data-theme="light|dark"> selects the palette. theme-init.js sets it
  * before the first paint: the user's choice from the header toggle, or else
@@ -9,74 +12,95 @@
 :root,
 :root[data-theme="light"] {
   color-scheme: light;
-  --bg: #f6f3ed;
-  --surface: #ffffff;
-  --surface-raised: #fbf9f5;
+  /* Backdrop: porcelain, slightly brighter at the top. */
+  --bg: #eceef1;
+  --bg-glow: rgba(255, 255, 255, 0.95);
+  /* Glass layers, from the page card down to small chips. */
+  --glass: rgba(255, 255, 255, 0.78);
+  --glass-strong: #ffffff;
+  --glass-soft: rgba(17, 19, 24, 0.045);
+  --glass-hover: rgba(17, 19, 24, 0.075);
+  --surface-solid: #ffffff;
+  --hairline: rgba(17, 19, 24, 0.08);
+  --hairline-strong: rgba(17, 19, 24, 0.16);
   --input-bg: #ffffff;
-  --input-bg-disabled: #f1ede5;
-  --border: #e3ddd1;
-  --border-strong: #cfc7b8;
-  --text: #1f1d1a;
-  --text-muted: #6a655c;
-  --text-faint: #6f6a61;
-  --accent: #1f1d1a;
-  --accent-hover: #34312c;
-  --accent-text: #f6f3ed;
-  --accent-soft: rgba(31, 29, 26, 0.07);
-  --focus: #1f1d1a;
-  --ok-bg: #edf5ec;
-  --ok-border: #cfe3cc;
-  --ok-text: #24592c;
-  --warn-bg: #fbf4e2;
-  --warn-border: #ead9ae;
-  --warn-text: #5d4613;
-  --warn-icon-bg: #f1e3bd;
-  --error-bg: #fbeeec;
-  --error-border: #efcfca;
-  --error-text: #8c2b22;
-  --skeleton: #ece7de;
-  --scrollbar: #cfc7b8;
-  --shadow: 0 1px 2px rgba(31, 29, 26, 0.05);
+  --input-bg-disabled: rgba(17, 19, 24, 0.035);
+  --text: #121318;
+  --text-muted: #565b65;
+  --text-faint: #646973;
+  --primary: #15161a;
+  --primary-hover: #2a2c33;
+  --primary-text: #ffffff;
+  --focus: #15161a;
+  --ok: #15803d;
+  --ok-bg: rgba(22, 163, 74, 0.08);
+  --ok-border: rgba(22, 163, 74, 0.24);
+  --ok-text: #136c34;
+  --warn: #b26a00;
+  --warn-bg: rgba(217, 140, 10, 0.09);
+  --warn-border: rgba(217, 140, 10, 0.3);
+  --warn-text: #7a4a00;
+  --error: #c4321f;
+  --error-bg: rgba(220, 53, 34, 0.07);
+  --error-border: rgba(220, 53, 34, 0.26);
+  --error-text: #a3261a;
+  --skeleton: rgba(17, 19, 24, 0.07);
+  --scrollbar: rgba(17, 19, 24, 0.2);
+  --card-shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 6px 18px rgba(16, 24, 40, 0.06);
+  --raised-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
+  --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.9);
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #141414;
-  --surface: #1b1b1b;
-  --surface-raised: #202020;
-  --input-bg: #1e1e1e;
-  --input-bg-disabled: #181818;
-  --border: #2b2b2b;
-  --border-strong: #3a3a3a;
-  --text: #ece5d5;
-  --text-muted: #a39d91;
-  --text-faint: #908a7f;
-  --accent: #ebe3cf;
-  --accent-hover: #f6efdd;
-  --accent-text: #171717;
-  --accent-soft: rgba(235, 227, 207, 0.08);
-  --focus: #ebe3cf;
-  --ok-bg: #16211a;
-  --ok-border: #24382a;
-  --ok-text: #9fd2a8;
-  --warn-bg: #1f1b12;
-  --warn-border: #3b3322;
-  --warn-text: #e9d7ab;
-  --warn-icon-bg: #2f291b;
-  --error-bg: #241614;
-  --error-border: #45231f;
-  --error-text: #f0aaa1;
-  --skeleton: #2c2c2c;
-  --scrollbar: #3a3a3a;
-  --shadow: none;
+  /* Backdrop: graphite, lit softly from above like the HUD panel. */
+  --bg: #161618;
+  --bg-glow: rgba(255, 255, 255, 0.07);
+  --glass: rgba(255, 255, 255, 0.045);
+  --glass-strong: rgba(255, 255, 255, 0.075);
+  --glass-soft: rgba(255, 255, 255, 0.06);
+  --glass-hover: rgba(255, 255, 255, 0.1);
+  --surface-solid: #222225;
+  --hairline: rgba(255, 255, 255, 0.075);
+  --hairline-strong: rgba(255, 255, 255, 0.15);
+  --input-bg: rgba(255, 255, 255, 0.055);
+  --input-bg-disabled: rgba(255, 255, 255, 0.025);
+  --text: #f4f4f5;
+  --text-muted: #a3a3ab;
+  --text-faint: #8e8e96;
+  --primary: #f4f4f5;
+  --primary-hover: #ffffff;
+  --primary-text: #111113;
+  --focus: #f4f4f5;
+  --ok: #3ddc84;
+  --ok-bg: rgba(61, 220, 132, 0.09);
+  --ok-border: rgba(61, 220, 132, 0.24);
+  --ok-text: #86e8b0;
+  --warn: #f5b84d;
+  --warn-bg: rgba(245, 184, 77, 0.09);
+  --warn-border: rgba(245, 184, 77, 0.26);
+  --warn-text: #f3d08f;
+  --error: #ff7b6b;
+  --error-bg: rgba(255, 123, 107, 0.09);
+  --error-border: rgba(255, 123, 107, 0.28);
+  --error-text: #ffaa9f;
+  --skeleton: rgba(255, 255, 255, 0.08);
+  --scrollbar: rgba(255, 255, 255, 0.18);
+  --card-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+  --raised-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
 :root {
-  --radius-sm: 8px;
-  --radius: 10px;
-  --radius-lg: 14px;
-  --control-height: 38px;
-  --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --radius-sm: 10px;
+  --radius: 14px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+  --control-height: 36px;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --fast: 160ms;
+  --font: "Inter", "SF Pro Text", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI Variable Text",
+    "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   scrollbar-color: var(--scrollbar) transparent;
   scrollbar-width: thin;
 }
@@ -93,10 +117,14 @@ html {
 
 body {
   margin: 0;
-  background: var(--bg);
+  background:
+    radial-gradient(120% 70% at 50% -20%, var(--bg-glow), transparent 70%) no-repeat,
+    var(--bg);
   color: var(--text);
-  font: 14px/1.45 var(--font);
+  font: 13px/1.45 var(--font);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 
 [hidden] {
@@ -115,6 +143,38 @@ body {
   border: 0;
 }
 
+/* --- Glass surfaces ----------------------------------------------------- */
+
+.glass {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  background: var(--glass);
+  box-shadow: var(--inner-highlight), var(--card-shadow);
+}
+
+/* A small rounded chip, like the HUD's "Focus · Round 3 of 4". */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 32px;
+  padding: 0 12px 0 6px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-pill);
+  background: var(--glass-soft);
+  color: var(--text);
+}
+
+.brand-mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--primary);
+  color: var(--primary-text);
+}
+
 /* --- Buttons ------------------------------------------------------------ */
 
 button,
@@ -124,58 +184,86 @@ button,
   justify-content: center;
   gap: 8px;
   min-height: 32px;
-  padding: 6px 12px;
+  padding: 0 14px;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  background: var(--accent);
-  color: var(--accent-text);
+  border-radius: var(--radius-pill);
+  background: var(--primary);
+  color: var(--primary-text);
   font: inherit;
   font-size: 13px;
   font-weight: 600;
+  letter-spacing: -0.005em;
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
   transition:
-    background-color 120ms ease,
-    border-color 120ms ease,
-    color 120ms ease,
-    opacity 120ms ease;
+    background-color var(--fast) var(--ease),
+    border-color var(--fast) var(--ease),
+    color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease),
+    opacity var(--fast) var(--ease),
+    transform var(--fast) var(--ease);
 }
 
 button:hover:not(:disabled),
 .button:hover {
-  background: var(--accent-hover);
+  background: var(--primary-hover);
 }
 
+button:active:not(:disabled),
+.button:active {
+  transform: scale(0.98);
+}
+
+/* Secondary: a translucent pill, like the HUD's Pause and Stop. */
 button.secondary,
 .button.secondary {
-  background: transparent;
-  border-color: var(--border-strong);
+  border-color: var(--hairline);
+  background: var(--glass-soft);
   color: var(--text);
 }
 
 button.secondary:hover:not(:disabled),
 .button.secondary:hover {
-  background: var(--accent-soft);
+  border-color: var(--hairline-strong);
+  background: var(--glass-hover);
 }
 
+/* Quiet actions (Edit, Retry, Reset preferences): text until hovered. */
 button.text-button {
-  min-height: 0;
-  padding: 2px 4px;
+  min-height: 32px;
+  padding: 0 10px;
   background: transparent;
   color: var(--text-muted);
   font-size: 12px;
   font-weight: 500;
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 button.text-button:hover:not(:disabled) {
-  background: transparent;
+  background: var(--glass-soft);
+  color: var(--text);
+}
+
+/* Round icon buttons (theme, settings, dismiss). */
+.icon-button {
+  width: 32px;
+  min-height: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 50%;
+  background: var(--glass-soft);
+  color: var(--text-muted);
+}
+
+.icon-button:hover:not(:disabled) {
+  border-color: var(--hairline-strong);
+  background: var(--glass-hover);
   color: var(--text);
 }
 
 button:disabled {
-  opacity: 0.55;
+  opacity: 0.45;
   cursor: default;
 }
 
@@ -196,23 +284,26 @@ textarea {
   width: 100%;
   min-width: 0;
   margin: 0;
-  border: 1px solid var(--border);
+  border: 1px solid var(--hairline);
   border-radius: var(--radius-sm);
   background: var(--input-bg);
   color: var(--text);
   font: inherit;
   font-size: 13px;
-  transition: border-color 120ms ease;
+  transition:
+    border-color var(--fast) var(--ease),
+    background-color var(--fast) var(--ease),
+    box-shadow var(--fast) var(--ease);
 }
 
 input,
 select {
   height: var(--control-height);
-  padding: 0 11px;
+  padding: 0 12px;
 }
 
 textarea {
-  padding: 9px 11px;
+  padding: 9px 12px;
   resize: vertical;
 }
 
@@ -225,7 +316,13 @@ textarea::placeholder {
 input:hover:not(:disabled):not([readonly]),
 select:hover:not(:disabled),
 textarea:hover:not([readonly]) {
-  border-color: var(--border-strong);
+  border-color: var(--hairline-strong);
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--hairline-strong);
 }
 
 input[readonly],
@@ -236,11 +333,13 @@ select:disabled {
 }
 
 [aria-invalid="true"] {
-  border-color: var(--error-text) !important;
+  border-color: var(--error) !important;
+  box-shadow: 0 0 0 3px var(--error-bg);
 }
 
+/* Native dropdown lists cannot be translucent: give them solid colours. */
 option {
-  background: var(--surface);
+  background: var(--surface-solid);
   color: var(--text);
 }
 
@@ -261,6 +360,13 @@ option {
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
   }
 }
 

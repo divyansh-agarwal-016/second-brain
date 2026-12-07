@@ -88,7 +88,7 @@ describe("popup controls", () => {
   });
 
   it("gives icon-only buttons a name", () => {
-    for (const id of ["theme-toggle", "open-settings", "cancel-duplicate"]) {
+    for (const id of ["theme-toggle", "open-settings", "cancel-duplicate", "retry"]) {
       expect(tag(id)).toMatch(/\saria-label="[^"]+"/);
     }
   });
@@ -112,8 +112,8 @@ describe("popup controls", () => {
     expect(htmlIds).toContain("details-editor");
   });
 
-  it("puts Type, Status, Category and Next Action in the two-column grid", () => {
-    const grid = html.slice(html.indexOf('class="field-grid"'), html.indexOf('id="field-type-hint"'));
+  it("puts Type, Status, Category and Next Action together in the property list", () => {
+    const grid = html.slice(html.indexOf('class="field-grid'), html.indexOf('id="field-type-hint"'));
 
     for (const id of ["field-type", "field-status", "field-category", "field-next-action"]) {
       expect(grid).toContain(`id="${id}"`);
@@ -131,7 +131,7 @@ describe("popup width (Chrome and Firefox)", async () => {
     // <body>. Chrome resolves vw against the popup's small starting
     // viewport, which made it narrower than intended.
     const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(rules).toMatch(/(^|\n)body\s*\{[^}]*\bwidth:\s*360px;/);
+    expect(rules).toMatch(/(^|\n)body\s*\{[^}]*\bwidth:\s*348px;/);
     expect(rules).not.toMatch(/(^|\n)html\s*\{[^}]*\bwidth:/);
     for (const source of [css, themeCss]) {
       const rules = source.replace(/\/\*[\s\S]*?\*\//g, "");
@@ -139,7 +139,48 @@ describe("popup width (Chrome and Firefox)", async () => {
     }
   });
 
-  it("lets the two-column fields shrink instead of overflowing", () => {
-    expect(css).toMatch(/\.field-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+  it("lets the stacked cards shrink below a long URL instead of overflowing", () => {
+    // A grid item's automatic minimum is its min-content width, so with an
+    // auto column a long nowrap URL made the page card wider than the body:
+    // Firefox clipped the right side and Chrome widened the popup to fit.
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    for (const selector of ["main", "\\.review", "\\.details-editor", "\\.field"]) {
+      expect(rules).toMatch(new RegExp(`(^|\\n)${selector}\\s*\\{[^}]*grid-template-columns:\\s*minmax\\(0,\\s*1fr\\)`));
+    }
+    // Filling a wider viewport let Chrome's grown viewport feed back into the body.
+    expect(rules).not.toMatch(/(^|\n)body\s*\{[^}]*min-width:\s*100%/);
+  });
+
+  it("keeps Save to Notion in view when the note or title makes the popup scroll", async () => {
+    // Popups are capped at 600 px tall in both browsers, so a tall note used
+    // to push the button below the fold. The bar sticks to the bottom edge
+    // and stays inside the form, so it still submits it.
+    const html = (await import("../../src/popup/popup.html?raw")).default;
+    const form = html.slice(html.indexOf('<form id="review-form"'), html.indexOf("</form>"));
+    expect(form).toMatch(/<div class="save-bar">\s*<button id="save-button" type="submit"/);
+    const rules = css.replace(/\/\*[\s\S]*?\*\//g, "");
+    expect(rules).toMatch(/\.save-bar\s*\{[^}]*position:\s*sticky;[^}]*bottom:\s*0;/);
+    expect(rules).toMatch(/(^|\n)textarea\s*\{[^}]*max-height:\s*\d+px;/);
+  });
+
+  it("keeps the Chrome-only sheet to spacing, so both browsers share one look", async () => {
+    // scripts/build.mjs appends popup.chrome.css to Chrome's popup.css only.
+    // It may tighten spacing to fit Chrome's 600 px cap without a scrollbar,
+    // but never colours, fonts, radii, widths or visibility.
+    const chromeCss = (await import("../../src/popup/popup.chrome.css?raw")).default;
+    const rules = chromeCss.replace(/\/\*[\s\S]*?\*\//g, "");
+    const properties = [...rules.matchAll(/^\s*([a-z-]+)\s*:/gm)].map((match) => match[1]);
+    expect(properties.length).toBeGreaterThan(0);
+    for (const property of properties) {
+      expect(property).toMatch(/^(margin(-(top|bottom))?|padding(-(top|bottom))?|gap|height)$/);
+    }
+  });
+
+  it("lets the property rows shrink instead of overflowing", () => {
+    // One row per property: the label column is fixed and the select takes
+    // the rest, so long option names ("Implement/Build Project") have room
+    // and a narrower popup shrinks the select rather than overflowing.
+    expect(css).toMatch(/\.field-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+    expect(css).toMatch(/\.field-grid \.field\s*\{[^}]*grid-template-columns:\s*\d+px minmax\(0,\s*1fr\)/);
   });
 });
