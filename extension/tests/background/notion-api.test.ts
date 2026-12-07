@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { SAVE_UNCONFIRMED_NOTE } from "@sbc/shared";
-import { requestNotionSchema, savePageToNotion } from "../../src/background/notion-api";
+import { checkDuplicateUrl, requestNotionSchema, savePageToNotion } from "../../src/background/notion-api";
 import type { Settings } from "../../src/storage/settings";
 import { makeNotionSchema } from "../fixtures/notion";
 
@@ -234,5 +234,116 @@ describe("savePageToNotion", () => {
     const result = await savePageToNotion(settings, page, fetchReturning(() => json({ ok: true }, 201)));
 
     expect(result).toMatchObject({ ok: false, uncertain: true, error: { code: "UNEXPECTED_RESPONSE" } });
+  });
+});
+
+describe("checkDuplicateUrl", () => {
+  const EXISTING = { id: "e1", url: PAGE_URL, title: "Already saved" };
+
+  it("posts the URL to the backend with the API token", async () => {
+    const fetchImpl = fetchReturning(() => json({ ok: true, isDuplicate: false, normalizedUrl: page.url }));
+
+    expect(await checkDuplicateUrl(settings, page.url, fetchImpl)).toEqual({ ok: true, duplicate: null });
+
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe("http://localhost:3000/api/check-duplicate");
+    expect(init?.method).toBe("POST");
+    expect(init?.headers).toEqual({ "x-api-token": "test-token", "Content-Type": "application/json" });
+    expect(JSON.parse(String(init?.body))).toEqual({ url: page.url });
+    expect(String(url)).not.toContain("notion.com");
+  });
+
+  it("returns the existing page when the link is a duplicate", async () => {
+    const fetchImpl = fetchReturning(() =>
+      json({ ok: true, isDuplicate: true, normalizedUrl: page.url, page: EXISTING, matchCount: 2 }),
+    );
+
+    expect(await checkDuplicateUrl(settings, page.url, fetchImpl)).toEqual({ ok: true, duplicate: EXISTING });
+  });
+
+  it.each([
+    ["an empty URL", ""],
+    ["a javascript: URL", "javascript:alert(1)"],
+    ["a non-string", 7],
+  ])("rejects %s without contacting the backend", async (_label, url) => {
+    const fetchImpl = fetchReturning(() => json({}));
+
+    expect(await checkDuplicateUrl(settings, url, fetchImpl)).toMatchObject({
+      ok: false,
+      error: { code: "VALIDATION" },
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("does not call the backend without a saved token", async () => {
+    const fetchImpl = fetchReturning(() => json({}));
+
+    expect(await checkDuplicateUrl({ ...settings, apiToken: "" }, page.url, fetchImpl)).toMatchObject({
+      ok: false,
+      error: { code: "NOT_CONFIGURED" },
+    });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["an unreachable backend", () => Promise.reject(new TypeError("Failed to fetch")), "BACKEND_UNAVAILABLE"],
+    ["a timeout", () => Promise.reject(new DOMException("timed out", "TimeoutError")), "BACKEND_UNAVAILABLE"],
+    ["an invalid token", () => apiError(401, "UNAUTHORIZED", "Missing or invalid API token."), "UNAUTHORIZED"],
+    ["a Notion failure", () => apiError(502, "NOTION_ERROR", "Could not check for duplicates. Notion is unavailable."), "NOTION_ERROR"],
+    ["a rate limit", () => apiError(503, "RATE_LIMITED", "Try again in 5 seconds."), "RATE_LIMITED"],
+    ["an unreadable reply", () => json({ ok: true }), "UNEXPECTED_RESPONSE"],
+    ["a reply without the existing page", () => json({ ok: true, isDuplicate: true, normalizedUrl: page.url }), "UNEXPECTED_RESPONSE"],
+    ["an HTML error page", () => new Response("<html>502</html>", { status: 502 }), "UNEXPECTED_RESPONSE"],
+  ] as const)("reports %s as a failed check, never as no duplicate", async (_label, respond, code) => {
+    const fetchImpl = fetchReturning(respond as () => Response | Promise<Response>);
+
+    const result = await checkDuplicateUrl(settings, page.url, fetchImpl);
+
+    expect(result).toMatchObject({ ok: false, error: { code } });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+  });
+});
+
+describe("savePageToNotion and duplicates", () => {
+  const EXISTING = { id: "e1", url: PAGE_URL, title: "Already saved" };
+  const created = () => json({ ok: true, created: true, page: { id: "p2", url: PAGE_URL } }, 201);
+
+  it("does not send allowDuplicate on a normal save, even when false is given", async () => {
+    const fetchImpl = fetchReturning(created);
+
+    await savePageToNotion(settings, { ...page, allowDuplicate: false }, fetchImpl);
+
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body))).not.toHaveProperty("allowDuplicate");
+  });
+
+  it("sends allowDuplicate: true when asked to", async () => {
+    const fetchImpl = fetchReturning(created);
+
+    await savePageToNotion(settings, { ...page, allowDuplicate: true }, fetchImpl);
+
+    expect(JSON.parse(String(fetchImpl.mock.calls[0]![1]?.body))).toEqual({ ...page, allowDuplicate: true });
+  });
+
+  it("rejects a non-boolean allowDuplicate without contacting the backend", async () => {
+    const fetchImpl = fetchReturning(created);
+
+    const result = await savePageToNotion(settings, { ...page, allowDuplicate: "yes" }, fetchImpl);
+
+    expect(result).toMatchObject({ ok: false, uncertain: false, error: { code: "VALIDATION" } });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("reports a 409 DUPLICATE as a definite failure with the existing page", async () => {
+    const fetchImpl = fetchReturning(() =>
+      json({ ok: false, error: { code: "DUPLICATE", message: "Already in the Content Library.", existingPage: EXISTING } }, 409),
+    );
+
+    expect(await savePageToNotion(settings, page, fetchImpl)).toEqual({
+      ok: false,
+      uncertain: false,
+      error: { code: "DUPLICATE", message: "Already in the Content Library." },
+      existingPage: EXISTING,
+    });
+    expect(fetchImpl).toHaveBeenCalledOnce();
   });
 });

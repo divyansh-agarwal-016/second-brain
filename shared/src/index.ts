@@ -14,6 +14,7 @@ import { ERROR_CODES, SERVICE_NAME } from "./constants";
 z.config({ jitless: true });
 
 export * from "./constants";
+export * from "./url";
 
 export const errorCodeSchema = z.enum(ERROR_CODES);
 
@@ -32,11 +33,22 @@ export const pingResponseSchema = z.object({
 
 export type PingResponse = z.infer<typeof pingResponseSchema>;
 
+/** An existing Content Library page with the same normalised link. */
+export const existingPageSchema = z.object({
+  id: z.string().min(1),
+  url: z.string().min(1),
+  title: z.string(),
+});
+
+export type ExistingPage = z.infer<typeof existingPageSchema>;
+
 export const apiErrorSchema = z.object({
   ok: z.literal(false),
   error: z.object({
     code: errorCodeSchema,
     message: z.string().min(1),
+    /** Only with DUPLICATE (HTTP 409): the page that already has this link. */
+    existingPage: existingPageSchema.optional(),
   }),
 });
 
@@ -133,22 +145,24 @@ const NOTION_TEXT_MAX = 2000;
 
 const selectValue = z.string().trim().min(1, "required").max(100);
 
+const httpUrl = z
+  .string()
+  .trim()
+  .min(1, "required")
+  .max(NOTION_TEXT_MAX)
+  .refine((value) => {
+    try {
+      const url = new URL(value);
+      return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname);
+    } catch {
+      return false;
+    }
+  }, "must be a complete http:// or https:// URL");
+
 export const createPageRequestSchema = z
   .object({
     title: z.string().trim().min(1, "required").max(NOTION_TEXT_MAX),
-    url: z
-      .string()
-      .trim()
-      .min(1, "required")
-      .max(NOTION_TEXT_MAX)
-      .refine((value) => {
-        try {
-          const url = new URL(value);
-          return (url.protocol === "http:" || url.protocol === "https:") && Boolean(url.hostname);
-        } catch {
-          return false;
-        }
-      }, "must be a complete http:// or https:// URL"),
+    url: httpUrl,
     type: selectValue,
     status: selectValue,
     category: selectValue,
@@ -158,6 +172,12 @@ export const createPageRequestSchema = z
       .max(NOTION_TEXT_MAX)
       .optional()
       .transform((value) => value?.trim() || undefined),
+    /**
+     * Must be exactly `true` to create a page whose link is already in the
+     * Content Library; otherwise such a save is refused with 409 DUPLICATE.
+     * Only sent after the user chooses Save Anyway. Bypasses nothing else.
+     */
+    allowDuplicate: z.boolean().default(false),
   })
   .strict();
 
@@ -174,3 +194,29 @@ export const createPageResponseSchema = z.object({
 });
 
 export type CreatePageResponse = z.infer<typeof createPageResponseSchema>;
+
+/**
+ * POST /api/check-duplicate: is this link already in the Content Library?
+ * Read-only. Links are compared exactly after normalizePageUrl.
+ */
+export const duplicateCheckRequestSchema = z.object({ url: httpUrl }).strict();
+
+export type DuplicateCheckRequest = z.input<typeof duplicateCheckRequestSchema>;
+
+export const duplicateCheckResponseSchema = z.discriminatedUnion("isDuplicate", [
+  z.object({
+    ok: z.literal(true),
+    isDuplicate: z.literal(false),
+    normalizedUrl: z.string(),
+  }),
+  z.object({
+    ok: z.literal(true),
+    isDuplicate: z.literal(true),
+    normalizedUrl: z.string(),
+    /** The most recently created match. */
+    page: existingPageSchema,
+    matchCount: z.number().int().min(1),
+  }),
+]);
+
+export type DuplicateCheckResponse = z.infer<typeof duplicateCheckResponseSchema>;

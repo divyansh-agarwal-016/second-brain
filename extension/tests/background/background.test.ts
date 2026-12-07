@@ -380,3 +380,78 @@ describe("GET_NOTION_SCHEMA and SAVE_PAGE", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });
+
+describe("CHECK_DUPLICATE and Save Anyway", () => {
+  const page = {
+    title: "How X works",
+    url: "https://example.com/x",
+    type: "Blog",
+    status: "Later",
+    category: "Tech",
+    nextAction: "Read & Summarize",
+  };
+  const EXISTING = { id: "e1", url: "https://www.notion.so/Existing-e1", title: "Existing" };
+  const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+  it("answers CHECK_DUPLICATE from the backend's duplicate endpoint", async () => {
+    fetchMock.mockResolvedValue(
+      reply({ ok: true, isDuplicate: true, normalizedUrl: page.url, page: EXISTING, matchCount: 1 }),
+    );
+
+    const { keptOpen, response } = await send({ type: "CHECK_DUPLICATE", url: page.url });
+
+    expect(keptOpen).toBe(true);
+    expect(response).toEqual({ ok: true, duplicate: EXISTING });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(String(url)).toBe("http://localhost:3000/api/check-duplicate");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ url: page.url });
+  });
+
+  it("reports a failed check as an error, not as no duplicate", async () => {
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+
+    const { response } = await send({ type: "CHECK_DUPLICATE", url: page.url });
+
+    expect(response).toMatchObject({ ok: false, error: { code: "BACKEND_UNAVAILABLE" } });
+  });
+
+  it("ignores a CHECK_DUPLICATE message without a URL", async () => {
+    const { keptOpen } = await send({ type: "CHECK_DUPLICATE" });
+
+    expect(keptOpen).toBe(false);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("passes the backend's 409 DUPLICATE through with the existing page", async () => {
+    fetchMock.mockResolvedValue(
+      reply({ ok: false, error: { code: "DUPLICATE", message: "Already saved.", existingPage: EXISTING } }, 409),
+    );
+
+    const { response } = await send({ type: "SAVE_PAGE", page });
+
+    expect(response).toEqual({
+      ok: false,
+      uncertain: false,
+      error: { code: "DUPLICATE", message: "Already saved." },
+      existingPage: EXISTING,
+    });
+  });
+
+  it("forwards allowDuplicate: true and keeps it apart from a normal save of the same page", async () => {
+    const pending: Array<(r: Response) => void> = [];
+    fetchMock.mockImplementation(() => new Promise<Response>((resolve) => pending.push(resolve)));
+
+    const normal = send({ type: "SAVE_PAGE", page });
+    const anyway = send({ type: "SAVE_PAGE", page: { ...page, allowDuplicate: true } });
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    for (const resolve of pending) {
+      resolve(reply({ ok: true, created: true, page: { id: "p", url: EXISTING.url } }, 201));
+    }
+    await Promise.all([normal, anyway]);
+
+    const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(bodies).toContainEqual(page);
+    expect(bodies).toContainEqual({ ...page, allowDuplicate: true });
+  });
+});

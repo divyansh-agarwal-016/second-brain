@@ -6,6 +6,7 @@ import {
   type ValidatedCreatePageRequest,
 } from "@sbc/shared";
 import { NotionRequestError, type NotionClient } from "./notion-client";
+import { assertContract, DuplicatePageError, findDuplicatePages } from "./notion-duplicates";
 import {
   fetchContentLibrarySchema,
   NotionServiceError,
@@ -18,8 +19,10 @@ import {
  *
  * Every call reads the live schema first, so option lists are always current,
  * and checks each choice against it. Notion would otherwise add an unknown
- * select option to the database. The only write is POST /v1/pages: nothing is
- * updated, and Rating is never set.
+ * select option to the database. Unless allowDuplicate is true, it then
+ * refuses a link that is already in the Content Library (409 DUPLICATE),
+ * which also catches a page added since the popup's own check. The only write
+ * is POST /v1/pages: nothing is updated, and Rating is never set.
  */
 
 type ChoiceField = "type" | "status" | "category" | "nextAction";
@@ -199,21 +202,20 @@ export async function createContentPage(
   request: ValidatedCreatePageRequest,
 ): Promise<CreatedPage> {
   const schema = await fetchContentLibrarySchema(client, target);
-
-  if (!schema.contract.valid) {
-    const problems = schema.contract.checks
-      .filter((check) => check.status !== "ok")
-      .map((check) => `${check.name}: ${check.message ?? check.status}`);
-    throw new NotionServiceError(
-      502,
-      ErrorCode.NOTION_ERROR,
-      `The Content Library no longer matches what the extension expects, so nothing was saved. ${problems.join(" ")}`,
-    );
-  }
+  assertContract(schema, "nothing was saved");
 
   const unknown = findUnknownOptions(schema, request);
   if (unknown.length > 0) {
     throw new NotionServiceError(422, ErrorCode.UNKNOWN_OPTION, unknown.join(" "));
+  }
+
+  // Checked after every other validation, so allowDuplicate skips only this.
+  // A failed check throws a definite error: nothing has been written yet.
+  if (request.allowDuplicate !== true) {
+    const { matches } = await findDuplicatePages(client, schema, request.url);
+    if (matches.length > 0) {
+      throw new DuplicatePageError(matches[0]!);
+    }
   }
 
   let created: unknown;

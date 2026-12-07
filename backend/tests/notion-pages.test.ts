@@ -20,6 +20,7 @@ const PAGE_URL = "https://www.notion.so/Test-page-111111112222433384445555555555
 const DB_PATH = `/v1/databases/${DATABASE_UUID}`;
 const DS_PATH = `/v1/data_sources/${DATA_SOURCE_ID}`;
 const PAGES_PATH = "/v1/pages";
+const QUERY_PATH = `${DS_PATH}/query`;
 
 type Handler = (url: URL, init: RequestInit | undefined) => Response;
 
@@ -81,11 +82,15 @@ const dataSourceBody = (properties = realProperties()) => ({
 
 const createdPage = { object: "page", id: PAGE_ID, url: PAGE_URL, properties: {} };
 
+const emptyQuery = { object: "list", results: [], has_more: false, next_cursor: null };
+
 /** A fake Notion API keyed by "METHOD path". Unknown requests fail loudly. */
 function fakeNotion(overrides: Record<string, Handler> = {}) {
   const routes: Record<string, Handler> = {
     [`GET ${DB_PATH}`]: () => json(databaseBody),
     [`GET ${DS_PATH}`]: () => json(dataSourceBody()),
+    // The duplicate check's read-only query; by default nothing matches.
+    [`POST ${QUERY_PATH}`]: () => json(emptyQuery),
     [`POST ${PAGES_PATH}`]: () => json(createdPage),
     ...overrides,
   };
@@ -165,7 +170,7 @@ describe("POST /api/pages: success", () => {
     expect(notion.creates()).toHaveLength(1);
   });
 
-  it("reads the live schema, then creates exactly one page", async () => {
+  it("reads the live schema, checks for duplicates, then creates exactly one page", async () => {
     const notion = fakeNotion();
 
     await save(validRequest, configured(notion.fetchImpl));
@@ -173,6 +178,7 @@ describe("POST /api/pages: success", () => {
     expect(notion.calls.map((call) => `${call.method} ${call.path}`)).toEqual([
       `GET ${DB_PATH}`,
       `GET ${DS_PATH}`,
+      `POST ${QUERY_PATH}`,
       `POST ${PAGES_PATH}`,
     ]);
   });

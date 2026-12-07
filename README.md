@@ -3,10 +3,10 @@
 One Chrome/Firefox extension and one Express API for saving pages into an
 existing Notion database called **Content Library**.
 
-**Current status: Phases 1–3 are complete. Phase 4 (Notion): schema discovery
-and backend page creation are verified against the real database; saving from
-the popup is implemented and awaiting manual browser testing — see
-[Phase 4: saving from the popup](#phase-4-saving-from-the-popup).**
+**Current status: Phases 1–4 are complete. Phase 5: remembered choices are
+complete; duplicate URL detection is implemented and awaiting manual testing
+against the real Content Library — see
+[Duplicate detection](#duplicate-detection-phase-5).**
 
 The extension does not write to Notion yet.
 
@@ -437,6 +437,35 @@ empty, and nothing is sent to the backend or Notion. **Reset preferences**
 forgets all three and returns the form to its defaults, without touching the
 backend URL or API token. Chrome and Firefox each keep their own preferences.
 
+### Duplicate detection (Phase 5)
+
+When you choose **Save to Notion**, the popup first asks the backend whether
+the link is already in the Content Library (`POST /api/check-duplicate`):
+
+- **New link:** the page is saved as before.
+- **Already saved:** "This resource already exists in your Content Library."
+  with the existing page's title and three choices. The form is locked while
+  the warning is shown, and Save to Notion is disabled.
+  - **Open Existing** opens the existing page in a new tab. Only an `https`
+    link on `notion.so` or `notion.site` is ever opened; anything else is not
+    offered.
+  - **Save Anyway** creates a new, separate page with exactly the details that
+    were checked (`allowDuplicate: true`). The existing page is not touched.
+  - **Cancel** returns to editing.
+- **Check failed** (backend or Notion unavailable, rate limit, unreadable
+  reply): nothing is saved, the reason is shown, and Save to Notion tries
+  again. A failed check is never treated as "no duplicate".
+
+**What counts as a duplicate.** Both links are normalised with the same
+function the extension uses when it extracts the URL
+(`shared/src/url.ts`: tracking parameters `utm_*`, `fbclid`, `gclid` and `si`
+removed; everything else, including YouTube `v`, `list`, `t` and `index`,
+kept) and must then be exactly equal. The backend asks Notion only for
+candidate pages whose Link contains the host and path and each query
+parameter, then compares each candidate exactly, so another video on the same
+`/watch` path, a longer path, or a different parameter value is not a match.
+Pages in Notion's trash are not counted. There is no fuzzy matching.
+
 ---
 
 ## Compatibility checklist
@@ -456,7 +485,7 @@ that was actually tested. `n/a` means the feature is not implemented yet.
 | Metadata extraction | [x] | [x] | Phase 3; manual for YouTube and unsupported pages in both, Medium in Firefox |
 | Editable review form | [ ] | [ ] | Phase 3; not yet tested by hand |
 | Notion save | [ ] | [ ] | Phase 4; backend save verified against real Notion, popup save not yet tested by hand |
-| Duplicate detection | n/a | n/a | Phase 5 |
+| Duplicate detection | [ ] | [ ] | Phase 5; not yet tested by hand or against real Notion |
 | Preference persistence | [ ] | [ ] | Phase 5; not yet tested by hand |
 
 ---
@@ -471,7 +500,8 @@ All `/api/*` routes require `x-api-token`. `/health` is public.
 | `GET /api/ping` | Yes | `{ ok, authenticated }` |
 | `GET /api/youtube/oembed?url=` | Yes | `{ ok, metadata: { title, thumbnailUrl, authorName, providerName } }` |
 | `GET /api/notion/schema` | Yes | `{ ok, schema: { notionVersion, database, dataSource, properties, contract } }` |
-| `POST /api/pages` | Yes | Creates one new Content Library page: `201 { ok, created: true, page: { id, url } }` |
+| `POST /api/check-duplicate` | Yes | Read-only. `{ url }` → `{ ok, isDuplicate: false, normalizedUrl }` or `{ ok, isDuplicate: true, normalizedUrl, page: { id, url, title }, matchCount }` |
+| `POST /api/pages` | Yes | Creates one new Content Library page: `201 { ok, created: true, page: { id, url } }`; `409 DUPLICATE` if the link exists, unless `allowDuplicate: true` |
 
 `/api/notion/schema` (Phase 4) is read-only: it makes two `GET` requests to
 Notion, retrieving the database and then its data source, and returns every
@@ -496,6 +526,15 @@ the unknown option to the database. The page is created with
 existing pages are never updated. Saves are not retried automatically: after a
 timeout (504) or lost connection the page may already exist, and the error
 says so.
+
+Unless `allowDuplicate` is exactly `true`, `POST /api/pages` then runs the same
+duplicate check as `/api/check-duplicate` and refuses a link that is already in
+the Content Library with 409 `DUPLICATE`, including the existing page as
+`error.existingPage: { id, url, title }`. This also catches a page added after
+the popup's own check. `allowDuplicate` skips only that check: token, field
+validation and option validation still apply, and it is never sent to Notion.
+If the duplicate check itself fails, nothing is created and the error is a
+definite failure (502 `NOTION_ERROR`, or 503 `RATE_LIMITED`).
 
 `/api/youtube/oembed` accepts only YouTube video URLs (`watch`, `youtu.be`,
 `embed`, `live`; 11-character ID) and rewrites them to a canonical watch URL
@@ -658,7 +697,8 @@ Phases 4–7 remain:
 
 1. Notion schema fetch, select validation, page creation, the save form, and
    backend tests.
-2. Preferences, duplicate warning, saved/error states.
+2. Preferences, duplicate warning, saved/error states (implemented; duplicate
+   detection awaiting manual verification).
 3. Full Chrome/Firefox compatibility pass.
 4. Packaging (ZIP), README finalization, and fresh-clone verification.
 

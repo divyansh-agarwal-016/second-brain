@@ -11,6 +11,8 @@ import { buildActivePageResponse } from "../page/active-page";
 import { buildPageMetadataResponse } from "../page/page-metadata";
 import type {
   ActivePageResponse,
+  CheckDuplicateRequest,
+  DuplicateCheckResult,
   GetActivePageRequest,
   GetNotionSchemaRequest,
   GetPageMetadataRequest,
@@ -24,7 +26,7 @@ import type {
 } from "../messages";
 import { backendOriginPattern, getSettings } from "../storage/settings";
 import { toErrorMessage } from "../utils/errors";
-import { requestNotionSchema, savePageToNotion } from "./notion-api";
+import { checkDuplicateUrl, requestNotionSchema, savePageToNotion } from "./notion-api";
 import { requestYouTubeOEmbed } from "./youtube-oembed";
 
 const FETCH_TIMEOUT_MS = 5_000;
@@ -216,6 +218,15 @@ function isGetNotionSchemaRequest(message: unknown): message is GetNotionSchemaR
   );
 }
 
+function isCheckDuplicateRequest(message: unknown): message is CheckDuplicateRequest {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    (message as { type?: unknown }).type === "CHECK_DUPLICATE" &&
+    "url" in message
+  );
+}
+
 function isSavePageRequest(message: unknown): message is SavePageRequest {
   return (
     typeof message === "object" &&
@@ -298,6 +309,20 @@ browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           ok: false,
           error: { code: "UNEXPECTED_RESPONSE", message: toErrorMessage(error) },
         } satisfies NotionSchemaResult),
+      );
+
+    return true;
+  }
+
+  if (isCheckDuplicateRequest(message)) {
+    void getSettings()
+      .then((settings) => checkDuplicateUrl(settings, message.url))
+      .then((response) => sendResponse(response))
+      .catch((error: unknown) =>
+        sendResponse({
+          ok: false,
+          error: { code: "UNEXPECTED_RESPONSE", message: toErrorMessage(error) },
+        } satisfies DuplicateCheckResult),
       );
 
     return true;

@@ -1,5 +1,11 @@
 import type { CreatePageRequest } from "@sbc/shared";
-import type { BackendErrorCode, NotionSchema, SavePageResult } from "../messages";
+import type {
+  BackendErrorCode,
+  DuplicateCheckResult,
+  ExistingPage,
+  NotionSchema,
+  SavePageResult,
+} from "../messages";
 import type { Preferences } from "../storage/preferences";
 import { validateReview } from "./review-form";
 
@@ -174,8 +180,16 @@ export function safeNotionUrl(value: string): string | null {
   }
 }
 
+/** An existing page, with its link only if it is safe to open. */
+export interface DuplicateWarning {
+  title: string;
+  pageUrl: string | null;
+}
+
 export type SaveState =
   | { kind: "idle" }
+  | { kind: "checking" }
+  | { kind: "duplicate"; existing: DuplicateWarning }
   | { kind: "saving" }
   | { kind: "saved"; pageUrl: string | null }
   | { kind: "error"; code: BackendErrorCode; message: string }
@@ -193,6 +207,9 @@ export function errorHint(code: BackendErrorCode): string | null {
       return "The Notion options may have changed. Reload the options and choose again.";
     case "RATE_LIMITED":
       return "Wait a moment, then try again.";
+    case "NOTION_ERROR":
+    case "UNEXPECTED_RESPONSE":
+      return "Nothing was saved. Choose Save to Notion to try again.";
     default:
       return null;
   }
@@ -200,36 +217,95 @@ export function errorHint(code: BackendErrorCode): string | null {
 
 export interface SaveController {
   readonly state: SaveState;
-  /** False while saving, after a confirmed save, and after an unconfirmed one. */
+  /**
+   * True only when idle or after an error: false while checking or saving,
+   * while a duplicate warning is shown, and after a confirmed or unconfirmed
+   * save.
+   */
   canSubmit(): boolean;
-  /** Sends one save. Ignored unless canSubmit() is true. */
+  /**
+   * Checks for a duplicate (when a checker was given), then sends one save.
+   * Ignored unless canSubmit() is true. Never sends allowDuplicate.
+   */
   submit(request: CreatePageRequest): Promise<void>;
   /**
-   * Back to idle, re-enabling saving after a save, an unconfirmed result or an
-   * error. Only ever called by a user action. Does nothing while saving.
+   * Saves the exact request the duplicate warning is about, with
+   * allowDuplicate: true. Only works while that warning is shown, so only an
+   * explicit Save Anyway choice can create a duplicate.
+   */
+  saveAnyway(): Promise<void>;
+  /**
+   * Back to idle, re-enabling saving after a save, an unconfirmed result, an
+   * error or a duplicate warning (Cancel). Only ever called by a user action.
+   * Does nothing while checking or saving.
    */
   reset(): void;
 }
 
+function duplicateWarning(page: ExistingPage): DuplicateWarning {
+  return { title: page.title || "Untitled", pageUrl: safeNotionUrl(page.url) };
+}
+
+function describeFailure(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * Save state machine:
- *   idle/error --submit--> saving --> saved | error | uncertain
- *   saved/uncertain/error --reset--> idle
+ *   idle/error --submit--> checking --> duplicate | error | saving
+ *   duplicate --saveAnyway--> saving (allowDuplicate: true)
+ *   saving --> saved | error | uncertain | duplicate (added since the check)
+ *   saved/uncertain/error/duplicate --reset--> idle
+ * Without a checker, submit goes straight to saving.
+ *
  * Never resends on its own. `uncertain` blocks saving until the user resets,
- * because the page may already exist.
+ * because the page may already exist. A failed duplicate check is an error,
+ * never "no duplicate", and nothing is saved.
  */
 export function createSaveController(
   send: (request: CreatePageRequest) => Promise<SavePageResult>,
   onChange: (state: SaveState) => void,
+  checkDuplicate?: (url: string) => Promise<DuplicateCheckResult>,
 ): SaveController {
   let state: SaveState = { kind: "idle" };
+  /** The request a duplicate warning is about; Save Anyway sends exactly it. */
+  let pending: CreatePageRequest | null = null;
 
-  const setState = (next: SaveState) => {
+  /** `duplicateOf` is the request a duplicate warning is about. */
+  const setState = (next: SaveState, duplicateOf: CreatePageRequest | null = null) => {
+    pending = next.kind === "duplicate" ? duplicateOf : null;
     state = next;
     onChange(next);
   };
 
   const canSubmit = () => state.kind === "idle" || state.kind === "error";
+
+  async function save(request: CreatePageRequest): Promise<void> {
+    setState({ kind: "saving" });
+
+    let result: SavePageResult;
+    try {
+      result = await send(request);
+    } catch (error) {
+      setState({
+        kind: "uncertain",
+        message: `The save could not be confirmed (${describeFailure(error)}). Check the Content Library in Notion before saving again.`,
+      });
+      return;
+    }
+
+    if (result.ok) {
+      setState({ kind: "saved", pageUrl: safeNotionUrl(result.page.url) });
+    } else if (result.uncertain) {
+      setState({ kind: "uncertain", message: result.error.message });
+    } else if (result.error.code === "DUPLICATE" && result.existingPage) {
+      // The link was added since the check; the backend refused the save.
+      const { allowDuplicate: _ignored, ...fields } = request;
+      setState({ kind: "duplicate", existing: duplicateWarning(result.existingPage) }, fields);
+    } else {
+      setState({ kind: "error", code: result.error.code, message: result.error.message });
+    }
+  }
 
   return {
     get state() {
@@ -240,29 +316,43 @@ export function createSaveController(
       if (!canSubmit()) {
         return;
       }
-      setState({ kind: "saving" });
+      // Only saveAnyway may allow a duplicate.
+      const { allowDuplicate: _ignored, ...fields } = request;
 
-      let result: SavePageResult;
-      try {
-        result = await send(request);
-      } catch (error) {
-        setState({
-          kind: "uncertain",
-          message: `The save could not be confirmed (${error instanceof Error ? error.message : String(error)}). Check the Content Library in Notion before saving again.`,
-        });
+      if (checkDuplicate) {
+        setState({ kind: "checking" });
+
+        let check: DuplicateCheckResult;
+        try {
+          check = await checkDuplicate(fields.url);
+        } catch (error) {
+          check = { ok: false, error: { code: "UNEXPECTED_RESPONSE", message: describeFailure(error) } };
+        }
+
+        if (!check.ok) {
+          setState({
+            kind: "error",
+            code: check.error.code,
+            message: `Could not check whether this link is already in the Content Library, so nothing was saved. ${check.error.message}`,
+          });
+          return;
+        }
+        if (check.duplicate) {
+          setState({ kind: "duplicate", existing: duplicateWarning(check.duplicate) }, fields);
+          return;
+        }
+      }
+
+      await save(fields);
+    },
+    async saveAnyway() {
+      if (state.kind !== "duplicate" || !pending) {
         return;
       }
-
-      if (result.ok) {
-        setState({ kind: "saved", pageUrl: safeNotionUrl(result.page.url) });
-      } else if (result.uncertain) {
-        setState({ kind: "uncertain", message: result.error.message });
-      } else {
-        setState({ kind: "error", code: result.error.code, message: result.error.message });
-      }
+      await save({ ...pending, allowDuplicate: true });
     },
     reset() {
-      if (state.kind !== "saving" && state.kind !== "idle") {
+      if (state.kind !== "saving" && state.kind !== "checking" && state.kind !== "idle") {
         setState({ kind: "idle" });
       }
     },

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { CreatePageRequest } from "@sbc/shared";
-import type { SavePageResult } from "../../src/messages";
+import type { DuplicateCheckResult, SavePageResult } from "../../src/messages";
 import {
   buildSaveRequest,
   choiceOptionsFromSchema,
@@ -412,5 +412,213 @@ describe("defaultChoices with remembered preferences", () => {
 
   it("matches option names exactly", () => {
     expect(defaultChoices(OPTIONS, null, { category: "tech" }).category).toBe("");
+  });
+});
+
+describe("createSaveController with duplicate checking", () => {
+  const request: CreatePageRequest = {
+    title: "How X works",
+    url: "https://example.com/x",
+    type: "Blog",
+    status: "Later",
+    category: "Tech",
+    nextAction: "Read & Summarize",
+  };
+  const EXISTING = { id: "e1", url: PAGE_URL, title: "Already saved" };
+  const saved: SavePageResult = { ok: true, page: { id: "p2", url: PAGE_URL } };
+  const noDuplicate: DuplicateCheckResult = { ok: true, duplicate: null };
+  const duplicate: DuplicateCheckResult = { ok: true, duplicate: EXISTING };
+
+  function setup(checks: Array<DuplicateCheckResult | Error>, saves: SavePageResult[] = [saved]) {
+    const states: SaveState[] = [];
+    const order: string[] = [];
+    const check = vi.fn(async (_url: string): Promise<DuplicateCheckResult> => {
+      order.push("check");
+      const next = checks.shift();
+      if (!next) throw new Error("No more checks");
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    const send = vi.fn(async (_request: CreatePageRequest): Promise<SavePageResult> => {
+      order.push("save");
+      const next = saves.shift();
+      if (!next) throw new Error("No more saves");
+      return next;
+    });
+    const controller = createSaveController(send, (state) => states.push(state), check);
+    return { controller, check, send, states, order, kinds: () => states.map((s) => s.kind) };
+  }
+
+  it("checks for a duplicate before saving", async () => {
+    const { controller, check, send, order, kinds } = setup([noDuplicate]);
+
+    await controller.submit(request);
+
+    expect(order).toEqual(["check", "save"]);
+    expect(check).toHaveBeenCalledWith(request.url);
+    expect(kinds()).toEqual(["checking", "saving", "saved"]);
+    expect(send).toHaveBeenCalledWith(request);
+  });
+
+  it("never sends allowDuplicate from a normal submit", async () => {
+    const { controller, send } = setup([noDuplicate]);
+
+    await controller.submit({ ...request, allowDuplicate: true });
+
+    expect(send.mock.calls[0]![0]).not.toHaveProperty("allowDuplicate");
+  });
+
+  it("shows a warning with the existing page and does not save", async () => {
+    const { controller, send, states } = setup([duplicate]);
+
+    await controller.submit(request);
+
+    expect(states.at(-1)).toEqual({
+      kind: "duplicate",
+      existing: { title: "Already saved", pageUrl: PAGE_URL },
+    });
+    expect(send).not.toHaveBeenCalled();
+    expect(controller.canSubmit()).toBe(false);
+  });
+
+  it("refuses to offer an unsafe link for Open Existing", async () => {
+    for (const url of ["javascript:alert(1)", "https://evil.example/notion.so", "http://www.notion.so/x", "data:text/html,x"]) {
+      const { controller } = setup([{ ok: true, duplicate: { ...EXISTING, url } }]);
+      await controller.submit(request);
+      expect(controller.state).toMatchObject({ kind: "duplicate", existing: { pageUrl: null } });
+    }
+  });
+
+  it("cannot bypass the warning by submitting again", async () => {
+    const { controller, check, send } = setup([duplicate]);
+
+    await controller.submit(request);
+    await controller.submit(request);
+    await controller.submit({ ...request, allowDuplicate: true });
+
+    expect(check).toHaveBeenCalledOnce();
+    expect(send).not.toHaveBeenCalled();
+    expect(controller.state.kind).toBe("duplicate");
+  });
+
+  it("Save Anyway saves the checked request once, with allowDuplicate: true", async () => {
+    const { controller, send, kinds } = setup([duplicate]);
+
+    await controller.submit(request);
+    const first = controller.saveAnyway();
+    await controller.saveAnyway(); // a double click
+    await first;
+
+    expect(send).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledWith({ ...request, allowDuplicate: true });
+    expect(kinds()).toEqual(["checking", "duplicate", "saving", "saved"]);
+  });
+
+  it("Save Anyway does nothing without a duplicate warning", async () => {
+    const { controller, send } = setup([noDuplicate]);
+
+    await controller.saveAnyway();
+    await controller.submit(request);
+    await controller.saveAnyway();
+
+    expect(send).toHaveBeenCalledOnce();
+    expect(send.mock.calls[0]![0]).not.toHaveProperty("allowDuplicate");
+  });
+
+  it("Cancel returns to editing and forgets the warned request", async () => {
+    const { controller, send } = setup([duplicate, noDuplicate]);
+
+    await controller.submit(request);
+    controller.reset();
+    expect(controller.state.kind).toBe("idle");
+
+    await controller.saveAnyway();
+    expect(send).not.toHaveBeenCalled();
+
+    const edited = { ...request, url: "https://example.com/y" };
+    await controller.submit(edited);
+    expect(send).toHaveBeenCalledWith(edited);
+  });
+
+  it.each([
+    ["a failed check", { ok: false, error: { code: "NOTION_ERROR", message: "Could not check for duplicates." } } as DuplicateCheckResult],
+    ["an unreachable backend", { ok: false, error: { code: "BACKEND_UNAVAILABLE", message: "Could not reach the backend." } } as DuplicateCheckResult],
+    ["a thrown error", new Error("channel closed")],
+  ])("does not save after %s, and allows a retry", async (_label, failure) => {
+    const { controller, send, states } = setup([failure, noDuplicate]);
+
+    await controller.submit(request);
+
+    expect(send).not.toHaveBeenCalled();
+    const state = states.at(-1)!;
+    expect(state.kind).toBe("error");
+    expect(state.kind === "error" && state.message).toMatch(/Could not check.*nothing was saved/);
+    expect(controller.canSubmit()).toBe(true);
+
+    await controller.submit(request);
+    expect(send).toHaveBeenCalledOnce();
+    expect(controller.state.kind).toBe("saved");
+  });
+
+  it("shows the warning when the backend finds a duplicate added since the check", async () => {
+    const { controller, send } = setup(
+      [noDuplicate],
+      [
+        { ok: false, uncertain: false, error: { code: "DUPLICATE", message: "Already saved." }, existingPage: EXISTING },
+        saved,
+      ],
+    );
+
+    await controller.submit(request);
+    expect(controller.state).toMatchObject({ kind: "duplicate", existing: { title: "Already saved" } });
+
+    await controller.saveAnyway();
+    expect(send).toHaveBeenLastCalledWith({ ...request, allowDuplicate: true });
+    expect(controller.state.kind).toBe("saved");
+  });
+
+  it("ignores submits, Save Anyway and resets while checking", async () => {
+    let finish!: (result: DuplicateCheckResult) => void;
+    const send = vi.fn(async (): Promise<SavePageResult> => saved);
+    const check = vi.fn(() => new Promise<DuplicateCheckResult>((resolve) => (finish = resolve)));
+    const controller = createSaveController(send, () => {}, check);
+
+    const first = controller.submit(request);
+    expect(controller.state.kind).toBe("checking");
+    expect(controller.canSubmit()).toBe(false);
+    await controller.submit(request);
+    await controller.saveAnyway();
+    controller.reset();
+    expect(controller.state.kind).toBe("checking");
+
+    finish(noDuplicate);
+    await first;
+    expect(check).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the unconfirmed state and never resends", async () => {
+    const { controller, send } = setup(
+      [noDuplicate],
+      [{ ok: false, uncertain: true, error: { code: "NOTION_ERROR", message: "Could not be confirmed." } }],
+    );
+
+    await controller.submit(request);
+    await controller.submit(request);
+    await controller.saveAnyway();
+
+    expect(send).toHaveBeenCalledOnce();
+    expect(controller.state.kind).toBe("uncertain");
+  });
+
+  it("checks again after Enable saving again, so a just-saved page is caught", async () => {
+    const { controller, send } = setup([noDuplicate, duplicate]);
+
+    await controller.submit(request);
+    controller.reset();
+    await controller.submit(request);
+
+    expect(send).toHaveBeenCalledOnce();
+    expect(controller.state.kind).toBe("duplicate");
   });
 });

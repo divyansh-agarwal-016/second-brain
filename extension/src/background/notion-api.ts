@@ -2,12 +2,15 @@ import {
   apiErrorSchema,
   createPageRequestSchema,
   createPageResponseSchema,
+  duplicateCheckRequestSchema,
+  duplicateCheckResponseSchema,
   ErrorCode,
   notionSchemaResponseSchema,
   SAVE_UNCONFIRMED_NOTE,
 } from "@sbc/shared";
 import type {
   BackendError,
+  DuplicateCheckResult,
   NotionSchemaResult,
   SavePageResult,
 } from "../messages";
@@ -20,8 +23,10 @@ import type { Settings } from "../storage/settings";
 
 // The backend may make two Notion requests (10 s timeout each) for the schema
 // and three for a save; these leave room for that before the client gives up.
+// A save also runs the duplicate query, so it allows for one more request.
 const SCHEMA_TIMEOUT_MS = 25_000;
-const SAVE_TIMEOUT_MS = 45_000;
+const DUPLICATE_CHECK_TIMEOUT_MS = 35_000;
+const SAVE_TIMEOUT_MS = 55_000;
 
 const UNCONFIRMED_SAVE_MESSAGE =
   "The save could not be confirmed. The page may or may not have been created: check the Content Library in Notion before saving again.";
@@ -86,6 +91,7 @@ function backendError(status: number, body: unknown, backendUrl: string): Backen
   switch (code) {
     case ErrorCode.VALIDATION:
     case ErrorCode.UNKNOWN_OPTION:
+    case ErrorCode.DUPLICATE:
     case ErrorCode.NOTION_ERROR:
     case ErrorCode.RATE_LIMITED:
       return { code, message };
@@ -147,6 +153,62 @@ export async function requestNotionSchema(
 }
 
 /**
+ * Asks the backend whether the link is already in the Content Library.
+ * Read-only, so any failure is a definite error; it never reports "no
+ * duplicate" unless the backend said so.
+ */
+export async function checkDuplicateUrl(
+  settings: Settings,
+  url: unknown,
+  fetchImpl: typeof fetch = fetch,
+): Promise<DuplicateCheckResult> {
+  const request = duplicateCheckRequestSchema.safeParse({ url });
+  if (!request.success) {
+    return {
+      ok: false,
+      error: { code: "VALIDATION", message: "Check the URL: it must be a complete http:// or https:// address." },
+    };
+  }
+
+  const target = endpoint(settings, "/api/check-duplicate");
+  if (!target.ok) {
+    return target;
+  }
+
+  let response: Response;
+  try {
+    response = await fetchImpl(target.url, {
+      method: "POST",
+      headers: { "x-api-token": settings.apiToken, "Content-Type": "application/json" },
+      body: JSON.stringify(request.data),
+      cache: "no-store",
+      signal: AbortSignal.timeout(DUPLICATE_CHECK_TIMEOUT_MS),
+    });
+  } catch (error) {
+    return { ok: false, error: unreachable(settings.backendUrl, isTimeout(error)) };
+  }
+
+  const body = await readJson(response);
+
+  if (!response.ok) {
+    return { ok: false, error: backendError(response.status, body, settings.backendUrl) };
+  }
+
+  const parsed = duplicateCheckResponseSchema.safeParse(body);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: {
+        code: "UNEXPECTED_RESPONSE",
+        message: "The backend's duplicate check returned an unexpected response.",
+      },
+    };
+  }
+
+  return { ok: true, duplicate: parsed.data.isDuplicate ? parsed.data.page : null };
+}
+
+/**
  * Sends one save request. Never retries: a lost reply may mean the page was
  * created, so an unconfirmed outcome is reported as `uncertain` instead.
  */
@@ -177,12 +239,16 @@ export async function savePageToNotion(
     return { ok: false, uncertain: false, error: target.error };
   }
 
+  // allowDuplicate is sent only when true: only Save Anyway sets it.
+  const { allowDuplicate, ...fields } = request.data;
+  const payload = allowDuplicate ? { ...fields, allowDuplicate: true } : fields;
+
   let response: Response;
   try {
     response = await fetchImpl(target.url, {
       method: "POST",
       headers: { "x-api-token": settings.apiToken, "Content-Type": "application/json" },
-      body: JSON.stringify(request.data),
+      body: JSON.stringify(payload),
       cache: "no-store",
       signal: AbortSignal.timeout(SAVE_TIMEOUT_MS),
     });
@@ -221,6 +287,14 @@ export async function savePageToNotion(
   }
 
   const error = backendError(response.status, body, settings.backendUrl);
+
+  if (error.code === "DUPLICATE") {
+    // Nothing was created: the link was already in the Content Library.
+    const parsedError = apiErrorSchema.safeParse(body);
+    const existingPage = parsedError.success ? parsedError.data.error.existingPage : undefined;
+    return { ok: false, uncertain: false, error, ...(existingPage ? { existingPage } : {}) };
+  }
+
   const uncertain =
     response.status === 504 ||
     (error.code === "NOTION_ERROR" && error.message.includes(SAVE_UNCONFIRMED_NOTE));

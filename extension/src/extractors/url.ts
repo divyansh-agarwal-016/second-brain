@@ -1,37 +1,7 @@
-const TRACKING_PARAM_PREFIX = "utm_";
-const TRACKING_PARAMS = new Set(["si", "fbclid", "gclid"]);
+import { normalizePageUrl } from "@sbc/shared/url";
 
-function isTrackingParam(name: string): boolean {
-  const lower = name.toLowerCase();
-  return lower.startsWith(TRACKING_PARAM_PREFIX) || TRACKING_PARAMS.has(lower);
-}
-
-/**
- * Removes the tracking parameters listed in the handoff brief. YouTube's `v`
- * and `list` parameters are never in the removal set, so a video inside a
- * playlist keeps both identifiers.
- */
-export function normalizePageUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) {
-    return "";
-  }
-
-  let url: URL;
-  try {
-    url = new URL(trimmed);
-  } catch {
-    return trimmed;
-  }
-
-  for (const name of [...url.searchParams.keys()]) {
-    if (isTrackingParam(name)) {
-      url.searchParams.delete(name);
-    }
-  }
-
-  return url.toString();
-}
+// Shared with the backend's duplicate check, so both normalise identically.
+export { normalizePageUrl };
 
 export function isHttpUrl(value: string): boolean {
   try {

@@ -1,6 +1,7 @@
 import { browser } from "../compat/browser";
 import {
   requestActivePage,
+  requestDuplicateCheck,
   requestNotionSchema,
   requestPageMetadata,
   requestSavePage,
@@ -86,6 +87,10 @@ const saveResult = byId<HTMLDivElement>("save-result");
 const saveMessage = byId<HTMLParagraphElement>("save-message");
 const saveHint = byId<HTMLParagraphElement>("save-hint");
 const openInNotion = byId<HTMLAnchorElement>("open-in-notion");
+const duplicateActions = byId<HTMLDivElement>("duplicate-actions");
+const openExisting = byId<HTMLAnchorElement>("open-existing");
+const saveAnywayButton = byId<HTMLButtonElement>("save-anyway");
+const cancelDuplicateButton = byId<HTMLButtonElement>("cancel-duplicate");
 const publicationRow = byId<HTMLDivElement>("detail-publication-row");
 const publicationValue = byId<HTMLElement>("detail-publication");
 const descriptionRow = byId<HTMLDivElement>("detail-description-row");
@@ -356,13 +361,23 @@ function showFormErrors(errors: Partial<Record<SaveFormField, string>>): void {
 
 // --- Saving ---
 
-const saveController = createSaveController(requestSavePage, renderSaveState);
+const saveController = createSaveController(
+  requestSavePage,
+  renderSaveState,
+  requestDuplicateCheck,
+);
 
 function updateSaveButton(): void {
   const state = saveController.state;
   saveButton.disabled = reviewForm.hidden || !choiceOptions || !saveController.canSubmit();
   saveButton.textContent =
-    state.kind === "saving" ? "Saving…" : state.kind === "saved" ? "Saved" : "Save to Notion";
+    state.kind === "checking"
+      ? "Checking…"
+      : state.kind === "saving"
+        ? "Saving…"
+        : state.kind === "saved"
+          ? "Saved"
+          : "Save to Notion";
 }
 
 function setFormLocked(locked: boolean): void {
@@ -376,10 +391,18 @@ function setFormLocked(locked: boolean): void {
 }
 
 function renderSaveState(state: SaveState): void {
-  setFormLocked(state.kind === "saving");
+  // Locked during a duplicate warning too, so Save Anyway saves exactly the
+  // details that were checked. Cancel unlocks the form for editing.
+  setFormLocked(
+    state.kind === "checking" || state.kind === "saving" || state.kind === "duplicate",
+  );
   saveResetButton.hidden = !(state.kind === "saved" || state.kind === "uncertain");
   openInNotion.hidden = true;
   openInNotion.removeAttribute("href");
+  duplicateActions.hidden = state.kind !== "duplicate";
+  openExisting.hidden = true;
+  openExisting.removeAttribute("href");
+  saveAnywayButton.disabled = state.kind !== "duplicate";
   saveHint.hidden = true;
   saveHint.textContent = "";
 
@@ -387,6 +410,25 @@ function renderSaveState(state: SaveState): void {
     case "idle":
       saveResult.hidden = true;
       saveMessage.textContent = "";
+      break;
+    case "checking":
+      saveResult.hidden = false;
+      saveResult.dataset.state = "saving";
+      saveMessage.textContent = "Checking whether this link is already in Notion…";
+      break;
+    case "duplicate":
+      saveResult.hidden = false;
+      saveResult.dataset.state = "duplicate";
+      saveMessage.textContent = "This resource already exists in your Content Library.";
+      saveHint.textContent = state.existing.pageUrl
+        ? `Existing page: “${state.existing.title}”.`
+        : `Existing page: “${state.existing.title}”. Its Notion link could not be shown.`;
+      saveHint.hidden = false;
+      // Only a validated notion.so / notion.site link is ever opened.
+      if (state.existing.pageUrl) {
+        openExisting.href = state.existing.pageUrl;
+        openExisting.hidden = false;
+      }
       break;
     case "saving":
       saveResult.hidden = false;
@@ -695,6 +737,16 @@ resetPreferencesButton.addEventListener("click", () => {
 
 whySavedInput.addEventListener("input", () => {
   whySavedError.hidden = true;
+});
+
+saveAnywayButton.addEventListener("click", () => {
+  // saveAnyway() itself does nothing unless the duplicate warning is showing.
+  void saveController.saveAnyway();
+});
+
+cancelDuplicateButton.addEventListener("click", () => {
+  saveController.reset();
+  urlInput.focus();
 });
 
 saveResetButton.addEventListener("click", () => {

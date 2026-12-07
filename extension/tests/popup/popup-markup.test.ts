@@ -48,3 +48,20 @@ describe("popup markup", () => {
     expect(html).not.toMatch(/\son[a-z]+=/i);
   });
 });
+
+describe("Notion links in the popup", () => {
+  it.each(["open-in-notion", "open-existing"])(
+    "opens %s in a new tab without giving it access to the popup",
+    (id) => {
+      const tag = html.match(new RegExp(`<a\\b[^>]*\\bid="${id}"[^>]*>`))?.[0];
+
+      expect(tag).toBeDefined();
+      expect(tag).toMatch(/\starget="_blank"/);
+      expect(tag).toMatch(/\srel="noopener noreferrer"/);
+    },
+  );
+
+  it("offers Save Anyway only as an explicit, non-submitting button", () => {
+    expect(html).toMatch(/<button id="save-anyway" type="button">/);
+  });
+});

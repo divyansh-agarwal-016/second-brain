@@ -1,6 +1,8 @@
 import type { CreatePageRequest } from "@sbc/shared";
 import type {
   ActivePageResponse,
+  CheckDuplicateRequest,
+  DuplicateCheckResult,
   GetActivePageRequest,
   GetNotionSchemaRequest,
   GetPageMetadataRequest,
@@ -117,6 +119,34 @@ export async function requestNotionSchema(): Promise<NotionSchemaResult> {
       | NotionSchemaResult
       | undefined;
 
+    return (
+      response ?? {
+        ok: false,
+        error: { code: "UNEXPECTED_RESPONSE", message: NO_BACKGROUND_REPLY },
+      }
+    );
+  } catch (error) {
+    return {
+      ok: false,
+      error: {
+        code: "UNEXPECTED_RESPONSE",
+        message: `Could not reach the background script: ${toErrorMessage(error)}`,
+      },
+    };
+  }
+}
+
+/**
+ * A missing or failed reply is a failed check, never "no duplicate". The
+ * check is read-only, so nothing can have been created.
+ */
+export async function requestDuplicateCheck(url: string): Promise<DuplicateCheckResult> {
+  const request: CheckDuplicateRequest = { type: "CHECK_DUPLICATE", url };
+
+  try {
+    const response = (await browser.runtime.sendMessage(request)) as
+      | DuplicateCheckResult
+      | undefined;
     return (
       response ?? {
         ok: false,

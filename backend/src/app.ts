@@ -1,14 +1,17 @@
 import cors from "cors";
+import type { z } from "zod";
 import express, { type Express, type Response } from "express";
 import rateLimit from "express-rate-limit";
 import {
   createPageRequestSchema,
+  duplicateCheckRequestSchema,
   ErrorCode,
   RATE_LIMIT_MAX,
   RATE_LIMIT_WINDOW_MS,
   SERVICE_NAME,
   SERVICE_VERSION,
   type CreatePageResponse,
+  type DuplicateCheckResponse,
   type HealthResponse,
   type NotionSchemaResponse,
   type PingResponse,
@@ -17,6 +20,7 @@ import {
 import { requireToken } from "./middleware/auth";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler";
 import { createNotionClient, type NotionClient } from "./services/notion/notion-client";
+import { checkDuplicate, DuplicatePageError } from "./services/notion/notion-duplicates";
 import { createContentPage } from "./services/notion/notion-pages";
 import {
   fetchContentLibrarySchema,
@@ -26,6 +30,19 @@ import {
 } from "./services/notion/notion-schema";
 import { fetchYouTubeOEmbed } from "./services/youtube-oembed";
 import { apiErrorBody } from "./utils/api-error";
+
+/** "field: message." for each Zod issue, and "Unexpected field: x." for extra keys. */
+function describeIssues(issues: readonly z.core.$ZodIssue[]): string {
+  return issues
+    .map((issue) => {
+      if (issue.code === "unrecognized_keys") {
+        return `Unexpected field${issue.keys.length > 1 ? "s" : ""}: ${issue.keys.join(", ")}.`;
+      }
+      const field = issue.path.map(String).join(".");
+      return field ? `${field}: ${issue.message}.` : `${issue.message}.`;
+    })
+    .join(" ");
+}
 
 export interface NotionOptions {
   token?: string | undefined;
@@ -170,6 +187,12 @@ export function createApp({
   }
 
   function sendNotionError(res: Response, error: unknown): void {
+    if (error instanceof DuplicatePageError) {
+      res
+        .status(error.httpStatus)
+        .json(apiErrorBody(error.code, error.message, error.existingPage));
+      return;
+    }
     if (error instanceof NotionServiceError) {
       res.status(error.httpStatus).json(apiErrorBody(error.code, error.message));
       return;
@@ -191,22 +214,59 @@ export function createApp({
     }
   });
 
+  // Read-only: is this link already in the Content Library? Queries Notion;
+  // never creates or changes anything.
+  app.post("/api/check-duplicate", async (req, res) => {
+    const parsed = duplicateCheckRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res
+        .status(400)
+        .json(
+          apiErrorBody(
+            ErrorCode.VALIDATION,
+            `Invalid duplicate check. ${describeIssues(parsed.error.issues)}`,
+          ),
+        );
+      return;
+    }
+
+    const context = notionContext(res);
+    if (!context) return;
+
+    try {
+      const { normalizedUrl, matches } = await checkDuplicate(
+        context.client,
+        context.target,
+        parsed.data.url,
+      );
+      const body: DuplicateCheckResponse =
+        matches.length > 0
+          ? {
+              ok: true,
+              isDuplicate: true,
+              normalizedUrl,
+              page: matches[0]!,
+              matchCount: matches.length,
+            }
+          : { ok: true, isDuplicate: false, normalizedUrl };
+      res.status(200).json(body);
+    } catch (error) {
+      sendNotionError(res, error);
+    }
+  });
+
   // Creates one new Content Library page. Never updates an existing page.
   app.post("/api/pages", async (req, res) => {
     const parsed = createPageRequestSchema.safeParse(req.body);
     if (!parsed.success) {
-      const details = parsed.error.issues
-        .map((issue) => {
-          if (issue.code === "unrecognized_keys") {
-            return `Unexpected field${issue.keys.length > 1 ? "s" : ""}: ${issue.keys.join(", ")}.`;
-          }
-          const field = issue.path.join(".");
-          return field ? `${field}: ${issue.message}.` : `${issue.message}.`;
-        })
-        .join(" ");
       res
         .status(400)
-        .json(apiErrorBody(ErrorCode.VALIDATION, `Invalid page details. ${details}`));
+        .json(
+          apiErrorBody(
+            ErrorCode.VALIDATION,
+            `Invalid page details. ${describeIssues(parsed.error.issues)}`,
+          ),
+        );
       return;
     }
 

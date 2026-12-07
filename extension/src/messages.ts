@@ -1,5 +1,6 @@
 import type {
   CreatePageRequest,
+  ExistingPage,
   HealthResponse,
   NotionSchemaResponse,
 } from "@sbc/shared";
@@ -11,6 +12,9 @@ export const GET_ACTIVE_PAGE = "GET_ACTIVE_PAGE" as const;
 export const GET_PAGE_METADATA = "GET_PAGE_METADATA" as const;
 export const GET_NOTION_SCHEMA = "GET_NOTION_SCHEMA" as const;
 export const SAVE_PAGE = "SAVE_PAGE" as const;
+export const CHECK_DUPLICATE = "CHECK_DUPLICATE" as const;
+
+export type { ExistingPage };
 
 export interface GetStatusRequest {
   type: typeof GET_STATUS;
@@ -85,6 +89,11 @@ export interface SavePageRequest {
   page: CreatePageRequest;
 }
 
+export interface CheckDuplicateRequest {
+  type: typeof CHECK_DUPLICATE;
+  url: string;
+}
+
 export type NotionSchema = NotionSchemaResponse["schema"];
 
 /**
@@ -92,8 +101,8 @@ export type NotionSchema = NotionSchemaResponse["schema"];
  * - NOT_CONFIGURED: no API token saved, or the backend URL is invalid.
  * - BACKEND_UNAVAILABLE: the backend could not be reached.
  * - UNAUTHORIZED: the backend rejected the API token.
- * - VALIDATION / UNKNOWN_OPTION / NOTION_ERROR / RATE_LIMITED: the backend's
- *   own error codes, passed through with its message.
+ * - VALIDATION / UNKNOWN_OPTION / DUPLICATE / NOTION_ERROR / RATE_LIMITED:
+ *   the backend's own error codes, passed through with its message.
  * - UNEXPECTED_RESPONSE: the backend replied with something unrecognisable.
  */
 export type BackendErrorCode =
@@ -102,6 +111,7 @@ export type BackendErrorCode =
   | "UNAUTHORIZED"
   | "VALIDATION"
   | "UNKNOWN_OPTION"
+  | "DUPLICATE"
   | "NOTION_ERROR"
   | "RATE_LIMITED"
   | "UNEXPECTED_RESPONSE";
@@ -121,4 +131,18 @@ export type NotionSchemaResult =
  */
 export type SavePageResult =
   | { ok: true; page: { id: string; url: string } }
-  | { ok: false; uncertain: boolean; error: BackendError };
+  | {
+      ok: false;
+      uncertain: boolean;
+      error: BackendError;
+      /** With DUPLICATE: the page that already has this link. */
+      existingPage?: ExistingPage;
+    };
+
+/**
+ * `duplicate` is the existing page, or null when the link is new. A failed
+ * check is an error, never "no duplicate".
+ */
+export type DuplicateCheckResult =
+  | { ok: true; duplicate: ExistingPage | null }
+  | { ok: false; error: BackendError };
