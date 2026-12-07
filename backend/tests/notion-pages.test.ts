@@ -46,7 +46,7 @@ function realProperties(overrides: Record<string, unknown> = {}) {
   const properties: Record<string, unknown> = {
     Title: { id: "title", name: "Title", type: "title", title: {} },
     Link: { id: "lnk", name: "Link", type: "url", url: {} },
-    Type: select("typ", "Type", ["Video", "Podcast", "Blog", "Paper", "Book", "Course", "Article"]),
+    Type: select("typ", "Type", ["Video", "Podcast", "Blog", "Book", "Course"]),
     Status: select("sts", "Status", ["Later", "Current", "Done"]),
     Category: select("cat", "Category", ["Tech", "Non-Tech"]),
     "Next Action": select("nxt", "Next Action", [
@@ -395,7 +395,7 @@ describe("POST /api/pages: request validation (Notion never contacted)", () => {
 
 describe("POST /api/pages: live option validation", () => {
   it.each([
-    ["type", "Shorts", 'Type "Shorts" is not an option. Choose one of: Video, Podcast, Blog, Paper, Book, Course, Article.'],
+    ["type", "Shorts", 'Type "Shorts" is not an option. Choose one of: Video, Podcast, Blog, Book, Course.'],
     ["status", "In progress", 'Status "In progress" is not an option. Choose one of: Later, Current, Done.'],
     ["category", "Science", 'Category "Science" is not an option. Choose one of: Tech, Non-Tech.'],
     ["nextAction", "Skim", 'Next Action "Skim" is not an option.'],

@@ -346,9 +346,11 @@ Errors always look like:
 ```
 
 The error codes are `UNAUTHORIZED`, `VALIDATION`, `UNKNOWN_OPTION`,
-`DUPLICATE`, `NOTION_ERROR`, `RATE_LIMITED` and `INTERNAL`. Missing Notion
-configuration returns `503 NOTION_ERROR`; Notion failures return `502`; Notion
-rate limits return `503 RATE_LIMITED`.
+`DUPLICATE`, `NOTION_ERROR`, `RATE_LIMITED`, `NOT_FOUND`, `PAYLOAD_TOO_LARGE`
+and `INTERNAL`. Missing Notion configuration returns `503 NOTION_ERROR`; Notion
+failures return `502`; Notion rate limits return `503 RATE_LIMITED`. An unknown
+route returns `404 NOT_FOUND` (under `/api`, only after a valid token), and a
+JSON body over 64 KB returns `413 PAYLOAD_TOO_LARGE`.
 
 Duplicate matching:
 - Both links are normalised with `shared/src/url.ts` and must then be exactly
@@ -440,6 +442,9 @@ dist/                                    generated, gitignored
 ## Verification status
 
 **Automated** means the Vitest suites, typecheck, builds, lint and packaging.
+The popup and settings page also have behavioural tests
+(`extension/tests/dom/`) that run their real HTML and scripts in happy-dom
+against a fake browser API and background.
 **Rendered** means the built popup in real headless Chrome 158 and Firefox 161
 with a stubbed extension API (layout, themes and flows, not the real backend).
 **Manual** means a person in a normal browser profile.

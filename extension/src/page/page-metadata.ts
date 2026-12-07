@@ -27,6 +27,27 @@ export interface PageMetadataDeps {
   fetchYouTubeOEmbed(videoUrl: string): Promise<YouTubeOEmbedMetadata | null>;
 }
 
+/**
+ * Titles of the interstitial pages bot protection (Cloudflare and similar)
+ * shows instead of the article. Matched exactly, so an article that merely
+ * mentions them is unaffected.
+ */
+const BOT_CHECK_TITLES = [
+  /^attention required!(?: \| cloudflare)?$/i,
+  /^just a moment(?:\.\.\.|…)?$/i,
+  /^please wait(?:\.\.\.|…)?(?: \| cloudflare)?$/i,
+  /^checking your browser(?: before accessing\b.*)?$/i,
+  /^ddos-guard$/i,
+];
+
+export const BOT_CHECK_WARNING =
+  "This looks like a bot-check page, not the page itself. Complete the check in the tab, then choose Retry.";
+
+export function isBotCheckTitle(title: string | null | undefined): boolean {
+  const text = title?.trim();
+  return Boolean(text) && BOT_CHECK_TITLES.some((pattern) => pattern.test(text!));
+}
+
 async function collectUsableSnapshot(
   tab: MetadataTab,
   pageUrl: string,
@@ -110,7 +131,19 @@ export async function buildPageMetadataResponse(
       },
     });
 
-    return { ok: true, metadata, extractor: extractor.name, snapshotSource };
+    // A bot-check interstitial would otherwise be offered for saving under
+    // its own title. Saving stays possible; the warning says what happened.
+    const botCheck = [snapshot.documentTitle, tabTitle, metadata.title].some(isBotCheckTitle);
+    const warning = botCheck
+      ? [metadata.warning, BOT_CHECK_WARNING].filter(Boolean).join(" ")
+      : metadata.warning;
+
+    return {
+      ok: true,
+      metadata: { ...metadata, warning },
+      extractor: extractor.name,
+      snapshotSource,
+    };
   } catch (error) {
     return {
       ok: false,

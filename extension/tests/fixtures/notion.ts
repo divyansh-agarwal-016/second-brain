@@ -1,8 +1,13 @@
 import type { NotionSchema } from "../../src/messages";
 
-/** The Content Library schema as discovered from Notion on 6 December 2026. */
+/**
+ * The Content Library schema as read from Notion on 6 December 2026 (the
+ * pre-deployment audit's read-only check). Keep these option lists in step
+ * with the real database; tests that need an option Notion does not have
+ * should add it locally.
+ */
 export const CONTENT_LIBRARY_OPTIONS = {
-  Type: ["Video", "Podcast", "Blog", "Paper", "Book", "Course", "Article"],
+  Type: ["Video", "Podcast", "Blog", "Book", "Course"],
   Status: ["Later", "Current", "Done"],
   Category: ["Tech", "Non-Tech"],
   "Next Action": [

@@ -38,6 +38,37 @@ npm run start:backend          # node backend/dist/server.js
 | `TRUST_PROXY` | `1` if exactly one reverse proxy or load balancer sits in front (typical), so rate limiting is per client |
 | `CORS_ORIGINS` | Leave unset unless a web page (not the extension) must call the API |
 
+**Rate limiting:**
+
+- **Limit:** every `/api` request, authenticated or not, counts against 120
+  requests a minute per client IP address (`/health` is not limited). Over
+  the limit the API answers `429 RATE_LIMITED` with `Retry-After: 60`. One
+  person using the extension makes a handful of requests per popup.
+- **Storage:** counters live in the process's memory. They reset when it
+  restarts, and each instance counts separately: with N instances a client
+  gets up to N × 120 a minute. **Run exactly one instance**, which is all a
+  personal API needs; a shared store such as Redis is only worth adding if
+  you ever scale out.
+- **`TRUST_PROXY` must equal the number of proxies in front of the API**,
+  exactly:
+  - **Too low (unset behind a proxy):** every client appears as the proxy,
+    so all requests share one 120-a-minute allowance. The log then shows
+    `ERR_ERL_UNEXPECTED_X_FORWARDED_FOR` once.
+  - **Too high:** a client can send its own `X-Forwarded-For` header and
+    pick a new address for each request, bypassing the limit.
+  - **Typical values:** `1` for a hosting platform's load balancer; `2` if
+    you also put a CDN or second proxy (for example Cloudflare) in front.
+- **Check it after deploying:** send more than 120 requests in a minute,
+  each with a different made-up `X-Forwarded-For`, and expect `429` near the
+  end. If they all succeed, `TRUST_PROXY` is too high.
+
+  ```bash
+  for i in $(seq 1 125); do
+    curl -s -o /dev/null -w "%{http_code}\n" -H "X-Forwarded-For: 198.51.100.$i" \
+      https://api.example.com/api/ping
+  done | sort | uniq -c   # expect some 429s (401s are fine: the limit applies first)
+  ```
+
 **Check after deploying:**
 
 ```bash
@@ -56,8 +87,11 @@ This produces `dist/packages/second-brain-capture-chrome-<version>.zip` and
 `…-firefox-<version>.zip`.
 - **Default backend:** the hosted URL.
 - **Host permission:** only that origin.
-- **Safety checks:** the build fails if a local backend URL, `api.notion.com`,
-  a token-shaped string or `unsafe-eval` is found.
+- **Safety checks:** the build fails if `SBC_API_URL` is not a public https
+  address (plain http, localhost, private-network IPs such as `192.168.x.x`,
+  or local-only names such as `nas` or `api.internal`), or if a local backend
+  URL, `api.notion.com`, a token-shaped string or `unsafe-eval` is found in
+  the output.
 - **Firefox:** the package is linted with warnings treated as errors.
 
 ## 3. Before submitting to the stores

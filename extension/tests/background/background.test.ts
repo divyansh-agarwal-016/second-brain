@@ -19,6 +19,8 @@ const fake = vi.hoisted(() => {
   const state = { listener: null as Listener | null };
   const browser = {
     runtime: {
+      id: "test-extension-id",
+      getURL: (path: string) => `chrome-extension://test-extension-id/${path}`,
       onMessage: {
         addListener: vi.fn((listener: Listener) => {
           state.listener = listener;
@@ -58,8 +60,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const POPUP_SENDER = { id: "test-extension-id", url: "chrome-extension://test-extension-id/popup/popup.html" };
+
 /** Dispatches a message as the popup would and waits for the response. */
-async function send(message: unknown): Promise<{ keptOpen: unknown; response: unknown }> {
+async function send(
+  message: unknown,
+  sender: unknown = POPUP_SENDER,
+): Promise<{ keptOpen: unknown; response: unknown }> {
   const listener = fake.state.listener;
   if (!listener) {
     throw new Error("The background script did not register a message listener.");
@@ -69,7 +76,7 @@ async function send(message: unknown): Promise<{ keptOpen: unknown; response: un
   const responded = new Promise((r) => {
     resolve = r;
   });
-  const keptOpen = listener(message, {}, resolve);
+  const keptOpen = listener(message, sender, resolve);
 
   return { keptOpen, response: keptOpen === true ? await responded : undefined };
 }
@@ -490,5 +497,28 @@ describe("GET_STATUS and the saved backend URL", () => {
       "https://api.example.com/health",
       "https://api.example.com/api/ping",
     ]);
+  });
+});
+
+describe("message senders", () => {
+  it.each([
+    ["a script in a web page", { id: "test-extension-id", url: "https://evil.example/", tab: { id: 3 } }],
+    ["another extension", { id: "other-extension", url: "chrome-extension://other-extension/page.html" }],
+    ["a sender without a URL", { id: "test-extension-id" }],
+  ])("ignores requests from %s", async (_label, sender) => {
+    const { keptOpen, response } = await send({ type: "GET_STATUS" }, sender);
+
+    expect(keptOpen).toBe(false);
+    expect(response).toBeUndefined();
+    expect(fake.browser.storage.local.get).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("answers the settings page, which runs in a tab", async () => {
+    const { keptOpen } = await send(
+      { type: "GET_STATUS" },
+      { id: "test-extension-id", url: "chrome-extension://test-extension-id/options/options.html", tab: { id: 9 } },
+    );
+    expect(keptOpen).toBe(true);
   });
 });

@@ -113,11 +113,11 @@ describe("mergeChoices", () => {
 
     expect(
       mergeChoices(
-        { type: "Paper", status: "Removed", category: "Tech", nextAction: "" },
+        { type: "Book", status: "Removed", category: "Tech", nextAction: "" },
         OPTIONS,
         defaults,
       ),
-    ).toEqual({ type: "Paper", status: "Later", category: "Tech", nextAction: "" });
+    ).toEqual({ type: "Book", status: "Later", category: "Tech", nextAction: "" });
   });
 });
 
@@ -207,7 +207,13 @@ describe("buildSaveRequest", () => {
 });
 
 describe("safeNotionUrl", () => {
-  it.each([PAGE_URL, "https://notion.so/abc", "https://myteam.notion.site/Page-abc"])("accepts %s", (url) => {
+  it.each([
+    PAGE_URL,
+    "https://notion.so/abc",
+    "https://myteam.notion.site/Page-abc",
+    // The default port, written out, is the same address.
+    "https://www.notion.so:443/abc",
+  ])("accepts %s", (url) => {
     expect(safeNotionUrl(url)).toBe(new URL(url).href);
   });
 
@@ -217,19 +223,41 @@ describe("safeNotionUrl", () => {
     "https://evilnotion.so/abc",
     "javascript:alert(1)",
     "not a url",
+    // Audit B13: credentials and custom ports.
+    "https://user:pass@www.notion.so/abc",
+    "https://evil.example@www.notion.so/abc",
+    "https://www.notion.so:8443/abc",
   ])("rejects %s", (url) => {
     expect(safeNotionUrl(url)).toBeNull();
   });
 });
 
 describe("errorHint", () => {
-  it("points configuration and token problems to Settings", () => {
-    expect(errorHint("UNAUTHORIZED")).toMatch(/Settings/);
-    expect(errorHint("NOT_CONFIGURED")).toMatch(/Settings/);
+  it("adds nothing when the message already points to Settings (audit B6: no repetition)", () => {
+    expect(errorHint("UNAUTHORIZED")).toBeNull();
+    expect(errorHint("NOT_CONFIGURED")).toBeNull();
+    expect(errorHint("UNAUTHORIZED", "reloadOptions")).toBeNull();
+    expect(errorHint("NOT_CONFIGURED", "reloadOptions")).toBeNull();
   });
 
   it("suggests reloading options after an unknown option", () => {
     expect(errorHint("UNKNOWN_OPTION")).toMatch(/Reload the options/);
+  });
+
+  it("names Save to Notion after a failed save", () => {
+    expect(errorHint("NOTION_ERROR")).toBe("Choose Save to Notion to try again.");
+    expect(errorHint("UNEXPECTED_RESPONSE")).toBe("Choose Save to Notion to try again.");
+    expect(errorHint("RATE_LIMITED")).toBe("Wait a moment, then choose Save to Notion again.");
+    // The message already says to check the Content Library before saving again.
+    expect(errorHint("BACKEND_UNAVAILABLE")).toBeNull();
+  });
+
+  it("names Reload options, never Save, when the options failed to load (audit B6)", () => {
+    for (const code of ["NOTION_ERROR", "UNEXPECTED_RESPONSE", "RATE_LIMITED", "BACKEND_UNAVAILABLE"] as const) {
+      const hint = errorHint(code, "reloadOptions");
+      expect(hint).toMatch(/Reload options/);
+      expect(hint).not.toMatch(/Save/);
+    }
   });
 });
 
@@ -377,11 +405,11 @@ describe("defaultChoices with remembered preferences", () => {
   it("restores remembered Type, Category and Next Action", () => {
     expect(
       defaultChoices(OPTIONS, "Blog", {
-        type: "Paper",
+        type: "Book",
         category: "Non-Tech",
         nextAction: "Notes in Obsidian",
       }),
-    ).toEqual({ type: "Paper", status: "Later", category: "Non-Tech", nextAction: "Notes in Obsidian" });
+    ).toEqual({ type: "Book", status: "Later", category: "Non-Tech", nextAction: "Notes in Obsidian" });
   });
 
   it("prefers the remembered Type over the extractor's suggestion", () => {

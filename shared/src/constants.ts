@@ -27,6 +27,8 @@ export const ErrorCode = {
   DUPLICATE: "DUPLICATE",
   NOTION_ERROR: "NOTION_ERROR",
   RATE_LIMITED: "RATE_LIMITED",
+  NOT_FOUND: "NOT_FOUND",
+  PAYLOAD_TOO_LARGE: "PAYLOAD_TOO_LARGE",
   INTERNAL: "INTERNAL",
 } as const;
 
@@ -39,5 +41,7 @@ export const ERROR_CODES = [
   ErrorCode.DUPLICATE,
   ErrorCode.NOTION_ERROR,
   ErrorCode.RATE_LIMITED,
+  ErrorCode.NOT_FOUND,
+  ErrorCode.PAYLOAD_TOO_LARGE,
   ErrorCode.INTERNAL,
 ] as const;

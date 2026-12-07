@@ -50,7 +50,7 @@ const select = (id: string, name: string, options: string[]) => ({
 const properties = {
   Title: { id: "title", name: "Title", type: "title", title: {} },
   Link: { id: "lnk", name: "Link", type: "url", url: {} },
-  Type: select("typ", "Type", ["Video", "Podcast", "Blog", "Paper", "Book", "Course", "Article"]),
+  Type: select("typ", "Type", ["Video", "Podcast", "Blog", "Book", "Course"]),
   Status: select("sts", "Status", ["Later", "Current", "Done"]),
   Category: select("cat", "Category", ["Tech", "Non-Tech"]),
   "Next Action": select("nxt", "Next Action", ["Read & Summarize", "Watch & Summarize"]),

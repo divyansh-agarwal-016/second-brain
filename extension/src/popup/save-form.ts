@@ -164,7 +164,11 @@ export function buildSaveRequest(input: SaveFormInput, options: ChoiceOptions): 
   };
 }
 
-/** Only Notion page links are offered as "Open in Notion". */
+/**
+ * Only Notion page links are offered as "Open in Notion" or "Open Existing":
+ * https, a notion.so or notion.site host on the default port, and no user
+ * name or password (which could disguise where the link goes).
+ */
 export function safeNotionUrl(value: string): string | null {
   try {
     const url = new URL(value);
@@ -174,7 +178,8 @@ export function safeNotionUrl(value: string): string | null {
       host.endsWith(".notion.so") ||
       host === "notion.site" ||
       host.endsWith(".notion.site");
-    return url.protocol === "https:" && isNotion ? url.href : null;
+    const plain = !url.port && !url.username && !url.password;
+    return url.protocol === "https:" && isNotion && plain ? url.href : null;
   } catch {
     return null;
   }
@@ -195,21 +200,29 @@ export type SaveState =
   | { kind: "error"; code: BackendErrorCode; message: string }
   | { kind: "uncertain"; message: string };
 
-/** Extra guidance shown after the backend's own message. */
-export function errorHint(code: BackendErrorCode): string | null {
+/**
+ * Extra guidance shown after the backend's own message, naming the action
+ * that retries what failed: Save to Notion after a save, Reload options after
+ * the options failed to load (Save is disabled then). Null when the message
+ * already says what to do: every NOT_CONFIGURED and UNAUTHORIZED message
+ * points to Settings, and a save the backend could not receive already says
+ * to check the Content Library before saving again.
+ */
+export function errorHint(
+  code: BackendErrorCode,
+  retry: "save" | "reloadOptions" = "save",
+): string | null {
+  const retryAction = retry === "save" ? "Save to Notion" : "Reload options";
   switch (code) {
-    case "NOT_CONFIGURED":
-    case "UNAUTHORIZED":
-      return "Open Settings to check the backend URL and API token.";
     case "BACKEND_UNAVAILABLE":
-      return "Check that the backend is running and reachable, then try again.";
+      return retry === "save" ? null : `Then choose ${retryAction}.`;
     case "UNKNOWN_OPTION":
       return "The Notion options may have changed. Reload the options and choose again.";
     case "RATE_LIMITED":
-      return "Wait a moment, then try again.";
+      return `Wait a moment, then choose ${retryAction} again.`;
     case "NOTION_ERROR":
     case "UNEXPECTED_RESPONSE":
-      return "Nothing was saved. Choose Save to Notion to try again.";
+      return `Choose ${retryAction} to try again.`;
     default:
       return null;
   }

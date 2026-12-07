@@ -59,6 +59,13 @@ function clearMessage(): void {
   delete messageElement.dataset.state;
 }
 
+/** Marks the field a message is about, so assistive technology reports it. */
+function markInvalid(input: HTMLInputElement | null): void {
+  for (const field of [backendUrlInput, apiTokenInput]) {
+    field.setAttribute("aria-invalid", String(field === input));
+  }
+}
+
 function setBusy(busy: boolean): void {
   saveButton.disabled = busy;
   saveButton.textContent = busy ? "Saving…" : "Save settings";
@@ -76,6 +83,7 @@ async function loadForm(): Promise<void> {
 
 async function save(): Promise<void> {
   clearMessage();
+  markInvalid(null);
 
   const backendUrl = normalizeBackendUrl(backendUrlInput.value);
   const apiToken = apiTokenInput.value.trim();
@@ -83,12 +91,14 @@ async function save(): Promise<void> {
   const problem = backendUrlProblem(backendUrl);
   if (problem) {
     showMessage(problem, "error");
+    markInvalid(backendUrlInput);
     backendUrlInput.focus();
     return;
   }
 
   if (!apiToken) {
     showMessage("Enter the backend's API token (API_TOKEN in its environment).", "error");
+    markInvalid(apiTokenInput);
     apiTokenInput.focus();
     return;
   }
@@ -98,6 +108,7 @@ async function save(): Promise<void> {
     originPattern = backendOriginPattern(backendUrl);
   } catch {
     showMessage("That backend URL could not be parsed.", "error");
+    markInvalid(backendUrlInput);
     return;
   }
 
@@ -134,6 +145,11 @@ async function save(): Promise<void> {
   } finally {
     setBusy(false);
   }
+}
+
+// Editing a field clears its error marker; the message stays until the next save.
+for (const field of [backendUrlInput, apiTokenInput]) {
+  field.addEventListener("input", () => field.setAttribute("aria-invalid", "false"));
 }
 
 form.addEventListener("submit", (event) => {

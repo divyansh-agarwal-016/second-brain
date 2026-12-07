@@ -306,7 +306,25 @@ async function getActivePageResponse(): Promise<ActivePageResponse> {
   }
 }
 
-browser.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+/**
+ * Only the extension's own pages (the popup and settings page) may ask the
+ * background to read tabs or call the backend. The extension registers no
+ * content scripts, but a message from any other context (a script injected
+ * into a web page, another extension) is ignored rather than trusted.
+ */
+function isFromExtensionPage(sender: chrome.runtime.MessageSender): boolean {
+  return (
+    sender.id === browser.runtime.id &&
+    typeof sender.url === "string" &&
+    sender.url.startsWith(browser.runtime.getURL(""))
+  );
+}
+
+browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  if (!isFromExtensionPage(sender)) {
+    return false;
+  }
+
   if (isGetNotionSchemaRequest(message)) {
     void getSettings()
       .then((settings) => requestNotionSchema(settings))

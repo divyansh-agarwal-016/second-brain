@@ -3,7 +3,9 @@ import type { YouTubeOEmbedMetadata } from "@sbc/shared";
 import { genericExtractor } from "../src/extractors/generic";
 import { STALE_WARNING } from "../src/extractors/youtube";
 import {
+  BOT_CHECK_WARNING,
   buildPageMetadataResponse,
+  isBotCheckTitle,
   type MetadataTab,
   type PageMetadataDeps,
 } from "../src/page/page-metadata";
@@ -311,5 +313,47 @@ describe("buildPageMetadataResponse: YouTube oEmbed", () => {
       snapshotSource: "tab",
       metadata: { title: "New video title (oEmbed)", type: "Video" },
     });
+  });
+});
+
+describe("buildPageMetadataResponse: bot-check pages (audit B11)", () => {
+  const MEDIUM = "https://medium.com/@someone/an-article-a64152b37c35";
+
+  it.each([
+    ["the audit's Medium case", MEDIUM, "Attention Required! | Cloudflare"],
+    ["a custom-domain blog", "https://netflixtechblog.com/a-post-ac6483b52a51", "Attention Required! | Cloudflare"],
+    ["Cloudflare's interstitial", ARTICLE, "Just a moment..."],
+  ])("warns instead of silently offering %s for saving", async (_label, url, title) => {
+    const response = await buildPageMetadataResponse(
+      { id: 1, url, title },
+      deps(makeSnapshot(url, { documentTitle: title })),
+    );
+
+    expect(response.ok).toBe(true);
+    if (!response.ok) return;
+    expect(response.metadata.title).toBe(title);
+    expect(response.metadata.warning).toBe(BOT_CHECK_WARNING);
+  });
+
+  it("warns when only the tab title shows the check (page unreadable)", async () => {
+    const response = await buildPageMetadataResponse(
+      { id: 1, url: MEDIUM, title: "Just a moment…" },
+      { collectSnapshot: vi.fn(async () => { throw new Error("blocked"); }), fetchYouTubeOEmbed: vi.fn(async () => null) },
+    );
+
+    expect(response.ok && response.metadata.warning).toBe(BOT_CHECK_WARNING);
+  });
+
+  it("leaves real articles alone, including ones about bot checks", async () => {
+    const response = await buildPageMetadataResponse(
+      { id: 1, url: ARTICLE, title: "How X works | Example Blog" },
+      deps(articleSnapshot(ARTICLE)),
+    );
+    expect(response.ok && response.metadata.warning).toBeNull();
+
+    expect(isBotCheckTitle("Why 'Attention Required! | Cloudflare' pages appear")).toBe(false);
+    expect(isBotCheckTitle("Just a moment of silence")).toBe(false);
+    expect(isBotCheckTitle("")).toBe(false);
+    expect(isBotCheckTitle(null)).toBe(false);
   });
 });

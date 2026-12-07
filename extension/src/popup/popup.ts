@@ -360,7 +360,7 @@ function renderChoices(kept: ChoiceValues | null): void {
       choiceOptions = null;
       for (const [select] of Object.values(CHOICE_ELEMENTS)) setPlaceholder(select, "Unavailable");
       const message = !result.ok
-        ? [result.error.message, errorHint(result.error.code)].filter(Boolean).join(" ")
+        ? [result.error.message, errorHint(result.error.code, "reloadOptions")].filter(Boolean).join(" ")
         : options && !options.ok
           ? `The Content Library cannot be used for saving: ${options.problems.join(" ")}`
           : "";

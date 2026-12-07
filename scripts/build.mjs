@@ -2,6 +2,7 @@ import { build } from "esbuild";
 import { cp, mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { resolveBackendUrl } from "./backend-url.mjs";
 
 const rootDir = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -23,47 +24,13 @@ if ((target !== "chrome" && target !== "firefox") || (mode !== "development" && 
   process.exit(1);
 }
 
-const DEVELOPMENT_BACKEND_URL = "http://localhost:3000";
-const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/**
- * The backend the extension uses until the user changes it in Settings.
- * Development: SBC_API_URL or http://localhost:3000.
- * Production: SBC_API_URL is required, must be https and must not be local.
- */
-function resolveBackendUrl() {
-  const configured = process.env.SBC_API_URL?.trim();
-
-  if (!configured) {
-    if (mode === "production") {
-      throw new Error(
-        "A production build needs the hosted API URL: set SBC_API_URL, for example SBC_API_URL=https://api.example.com npm run build:prod",
-      );
-    }
-    return DEVELOPMENT_BACKEND_URL;
-  }
-
-  let url;
-  try {
-    url = new URL(configured);
-  } catch {
-    throw new Error(`SBC_API_URL is not a valid URL: ${configured}`);
-  }
-
-  if (url.username || url.password || url.search || url.hash) {
-    throw new Error("SBC_API_URL must not contain a user name, password, query or #fragment.");
-  }
-  const local = LOOPBACK_HOSTS.has(url.hostname);
-  if (mode === "production" && (url.protocol !== "https:" || local)) {
-    throw new Error(`SBC_API_URL must be an https:// address of the hosted API for a production build, not ${url.origin}.`);
-  }
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {
-    throw new Error("SBC_API_URL must use https:// (http:// is only allowed for localhost).");
-  }
-  return url.href.replace(/\/+$/, "");
+let backendUrl;
+try {
+  backendUrl = resolveBackendUrl(process.env.SBC_API_URL, mode);
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
 }
-
-const backendUrl = resolveBackendUrl();
 const backendOrigin = new URL(backendUrl).origin;
 
 const outDir = path.join(rootDir, "dist", target);
@@ -90,6 +57,25 @@ async function assertFileExists(relativePath) {
   }
 }
 
+/**
+ * Zod re-exports all of its ~50 translations as `z.locales`, and esbuild
+ * cannot drop an `export * as` namespace, so they made up nearly half of the
+ * background bundle (about 380 KB). The extension never selects a locale:
+ * Zod installs English itself, importing locales/en.js directly. Only the
+ * index of translations is replaced, keeping `locales.en`. If Zod moves the
+ * file the filter simply matches nothing and the bundle is larger, not broken.
+ */
+const zodEnglishOnly = {
+  name: "zod-english-only",
+  setup(pluginBuild) {
+    pluginBuild.onLoad({ filter: /[\\/]zod[\\/]v4[\\/]locales[\\/]index\.js$/ }, (args) => ({
+      contents: 'export { default as en } from "./en.js";\n',
+      resolveDir: path.dirname(args.path),
+      loader: "js",
+    }));
+  },
+};
+
 await rm(outDir, { recursive: true, force: true });
 await mkdir(outDir, { recursive: true });
 
@@ -113,6 +99,7 @@ await build({
     __SBC_BUILD_MODE__: JSON.stringify(mode),
     __SBC_DEFAULT_BACKEND_URL__: JSON.stringify(backendUrl),
   },
+  plugins: [zodEnglishOnly],
   logLevel: "info",
 });
 

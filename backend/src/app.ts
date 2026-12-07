@@ -18,7 +18,7 @@ import {
   type YouTubeOEmbedResponse,
 } from "@sbc/shared";
 import { requireToken } from "./middleware/auth";
-import { errorHandler, notFoundHandler } from "./middleware/error-handler";
+import { errorHandler, notFoundHandler, REQUEST_BODY_LIMIT_KB } from "./middleware/error-handler";
 import { createNotionClient, type NotionClient } from "./services/notion/notion-client";
 import { checkDuplicate, DuplicatePageError } from "./services/notion/notion-duplicates";
 import { createContentPage } from "./services/notion/notion-pages";
@@ -102,7 +102,7 @@ export function createApp({
     res.set("X-Content-Type-Options", "nosniff");
     next();
   });
-  app.use(express.json({ limit: "64kb" }));
+  app.use(express.json({ limit: `${REQUEST_BODY_LIMIT_KB}kb` }));
 
   app.get("/health", (_req, res) => {
     const body: HealthResponse = {
