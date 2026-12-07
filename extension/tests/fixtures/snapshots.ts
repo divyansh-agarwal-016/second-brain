@@ -17,6 +17,8 @@ import type {
 
 export interface SnapshotOverrides {
   url?: string;
+  /** Where the document was loaded; differs from the URL after pushState. Defaults to null (unknown). */
+  loadedUrl?: string | null;
   documentTitle?: string;
   meta?: Record<string, string>;
   canonicalUrl?: string | null;
@@ -49,6 +51,7 @@ export function makeSnapshot(
 
   return {
     url: overrides.url ?? url,
+    loadedUrl: overrides.loadedUrl ?? null,
     documentTitle: base.documentTitle,
     meta: { ...overrides.meta },
     canonicalUrl: overrides.canonicalUrl ?? null,

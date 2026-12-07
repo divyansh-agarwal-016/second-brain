@@ -39,6 +39,12 @@ export interface YouTubeSnapshot {
  */
 export interface PageSnapshot {
   url: string;
+  /**
+   * The URL the document was loaded at (the navigation timing entry), or null
+   * when unknown. It differs from `url` after in-page navigation (pushState),
+   * when the <head> metadata may still describe the page first loaded.
+   */
+  loadedUrl: string | null;
   documentTitle: string;
   meta: Record<string, string>;
   canonicalUrl: string | null;

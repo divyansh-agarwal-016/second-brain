@@ -37,6 +37,7 @@ describe("parsePageSnapshot", () => {
   it("fills missing optional parts with empty values", () => {
     expect(parsePageSnapshot({ url: URL_A, documentTitle: "Title" })).toEqual({
       url: URL_A,
+      loadedUrl: null,
       documentTitle: "Title",
       meta: {},
       canonicalUrl: null,

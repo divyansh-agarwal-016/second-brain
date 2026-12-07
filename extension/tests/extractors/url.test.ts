@@ -47,19 +47,17 @@ describe("normalizePageUrl", () => {
     ).toBe("https://www.youtube.com/watch?v=aBcDeFgHiJ1&list=PLcourse123");
   });
 
-  it("preserves other YouTube parameters such as t and index", () => {
+  it("keeps a YouTube video's v and list but drops playback parameters such as t and index (B1)", () => {
     expect(
       normalizePageUrl(
         "https://www.youtube.com/watch?v=aBcDeFgHiJ1&list=PLcourse123&index=4&t=90s&si=x",
       ),
-    ).toBe(
-      "https://www.youtube.com/watch?v=aBcDeFgHiJ1&list=PLcourse123&index=4&t=90s",
-    );
+    ).toBe("https://www.youtube.com/watch?v=aBcDeFgHiJ1&list=PLcourse123");
   });
 
-  it("removes si from youtu.be share links", () => {
+  it("turns youtu.be share links into the canonical watch URL, without si (B1)", () => {
     expect(normalizePageUrl("https://youtu.be/aBcDeFgHiJ1?si=share")).toBe(
-      "https://youtu.be/aBcDeFgHiJ1",
+      "https://www.youtube.com/watch?v=aBcDeFgHiJ1",
     );
   });
 

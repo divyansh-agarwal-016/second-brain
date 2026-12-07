@@ -48,10 +48,17 @@ see [docs/deployment.md](docs/deployment.md).
 - **Metadata extraction:** YouTube videos and playlists, Medium, Substack,
   personal and engineering blogs, and any other web page. The title has site
   suffixes removed. The URL is cleaned: `utm_*`, `si`, `fbclid` and `gclid`
-  are removed, while YouTube's `v`, `list` and `t` are kept. A type is
-  suggested where reliable: watch → Video, playlist → Course, articles → Blog.
-  YouTube's in-page navigation is handled (stale page data is detected and
-  replaced through the API's oEmbed lookup). YouTube Shorts are out of scope.
+  are removed and the rest of the query is kept exactly as written. YouTube
+  videos and playlists are saved in one form, `https://www.youtube.com/watch?v=ID`
+  (plus `&list=ID` for a real playlist) or `/playlist?list=ID`: `youtu.be`
+  links become watch links, and `t`, `index`, `pp`, `feature` and similar
+  parameters are dropped. A type is suggested where reliable: watch → Video,
+  playlist → Course, articles → Blog. In-page navigation is handled: on
+  YouTube, stale page data is detected and replaced through the API's oEmbed
+  lookup; on other sites, if the address changed without a reload and the
+  page's `og:url`/canonical link doesn't name the new page, the title comes
+  from `document.title` instead of the stale `og:title`. YouTube Shorts are
+  out of scope.
 - **Live Notion options:** Type, Status, Category and Next Action come from
   the database's current schema; nothing is hard-coded. Status starts at
   **Later** when that option exists. Why Saved? always starts empty. Rating is
@@ -347,7 +354,9 @@ Duplicate matching:
 - Both links are normalised with `shared/src/url.ts` and must then be exactly
   equal.
 - The API narrows candidates with Notion `contains` filters on Link (host and
-  path, plus each query segment), then compares each candidate exactly.
+  path, plus each query segment; for YouTube, the video and playlist ids, so
+  links stored as `youtu.be` or with extra parameters are found), then
+  compares each candidate exactly.
 - Trashed pages don't count.
 - There is no fuzzy matching.
 

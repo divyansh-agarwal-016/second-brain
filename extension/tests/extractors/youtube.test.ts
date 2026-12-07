@@ -61,7 +61,8 @@ describe("youtube extractor: regular video", () => {
     const result = await youtubeExtractor.extract(context);
 
     expect(result.type).toBe("Video");
-    expect(result.url).toBe(`${watchUrl(VIDEO_ID)}&list=PLcourse123&index=2`);
+    // index only says where the video sits in the list: dropped (B1).
+    expect(result.url).toBe(`${watchUrl(VIDEO_ID)}&list=PLcourse123`);
     expect(result.warning).toBeNull();
     expect(fetchYouTubeOEmbed).not.toHaveBeenCalled();
   });

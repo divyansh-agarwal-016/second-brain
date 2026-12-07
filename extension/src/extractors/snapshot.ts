@@ -19,6 +19,7 @@ export function createFallbackSnapshot(
 ): PageSnapshot {
   return {
     url,
+    loadedUrl: null,
     documentTitle: title,
     meta: {},
     canonicalUrl: null,

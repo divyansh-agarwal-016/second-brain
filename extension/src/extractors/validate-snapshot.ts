@@ -117,6 +117,7 @@ export function parsePageSnapshot(value: unknown): PageSnapshot | null {
 
   return {
     url,
+    loadedUrl: optionalText(value.loadedUrl, MAX_URL_LENGTH),
     documentTitle: value.documentTitle.slice(0, MAX_TEXT_LENGTH),
     meta: parseMeta(value.meta),
     canonicalUrl: optionalText(value.canonicalUrl, MAX_URL_LENGTH),

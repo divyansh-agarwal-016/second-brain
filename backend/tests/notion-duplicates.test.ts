@@ -574,6 +574,82 @@ describe("POST /api/pages duplicate guard", () => {
   });
 });
 
+describe("audit regressions: equivalent links stored in another form", () => {
+  const ID = "aBcDeFgHiJ1";
+  const watch = `https://www.youtube.com/watch?v=${ID}`;
+
+  describe("B1: YouTube videos in alternative URL formats", () => {
+    it.each([
+      ["stored youtu.be, checked watch", `https://youtu.be/${ID}`, watch],
+      ["stored youtu.be with si, checked watch with themeRefresh", `https://youtu.be/${ID}?si=AbC123`, `${watch}&themeRefresh=1`],
+      ["stored watch, checked youtu.be", watch, `https://youtu.be/${ID}?si=share`],
+      ["checked with pp", watch, `${watch}&pp=ygUFaGVsbG8%3D`],
+      ["checked with t", watch, `${watch}&t=30s`],
+      ["stored with t, checked without", `${watch}&t=1m5s`, watch],
+      ["checked from a mix (list=RD…, start_radio)", watch, `${watch}&list=RD${ID}&start_radio=1`],
+      ["checked with feature and ab_channel", watch, `${watch}&feature=shared&ab_channel=Someone`],
+      ["stored on m.youtube.com", `https://m.youtube.com/watch?v=${ID}`, watch],
+      ["stored as an embed", `https://www.youtube.com/embed/${ID}?start=10`, watch],
+      ["stored over http", `http://www.youtube.com/watch?v=${ID}`, watch],
+      ["video in a playlist: youtu.be with list vs watch with index and pp", `https://youtu.be/${ID}?list=PLcourse`, `${watch}&list=PLcourse&index=3&pp=x`],
+      ["playlist with extra parameters", "https://www.youtube.com/playlist?list=PLcourse&jct=abc", "https://www.youtube.com/playlist?list=PLcourse"],
+    ])("finds the existing page: %s", async (_label, stored, url) => {
+      expect(await isDuplicate(stored, url)).toBe(true);
+    });
+
+    it.each([
+      ["another video, youtu.be", `https://youtu.be/${ID}`, "https://www.youtube.com/watch?v=ZZZZZZZZZZZ"],
+      ["same video in a real playlist vs alone", `https://youtu.be/${ID}?list=PLcourse`, watch],
+      ["same video in two different playlists", `${watch}&list=PLone`, `${watch}&list=PLtwo`],
+      ["playlist vs a video in it", `${watch}&list=PLcourse`, "https://www.youtube.com/playlist?list=PLcourse"],
+    ])("keeps different resources apart: %s", async (_label, stored, url) => {
+      expect(await isDuplicate(stored, url)).toBe(false);
+    });
+
+    it("searches Notion by the video id, so youtu.be links become candidates", async () => {
+      const notion = fakeNotion({ library: [libraryPage(`https://youtu.be/${ID}?si=x`, "Stored video")] });
+
+      const response = await check({ url: `${watch}&themeRefresh=1` }, configured(notion.fetchImpl));
+
+      expect(response.body).toMatchObject({ isDuplicate: true, normalizedUrl: watch, page: { title: "Stored video" } });
+      const filter = JSON.parse(String(notion.queries()[0]!.init!.body)).filter;
+      expect(filter).toEqual({ property: "Link", url: { contains: ID } });
+    });
+
+    it("blocks a save of the same video stored as youtu.be (409, nothing created)", async () => {
+      const notion = fakeNotion({ library: [libraryPage(`https://youtu.be/${ID}`, "Stored video")] });
+
+      const response = await save({ ...page, url: `${watch}&t=30` }, configured(notion.fetchImpl));
+
+      expect(response.status).toBe(409);
+      expect(response.body.error.code).toBe("DUPLICATE");
+      expect(notion.creates()).toHaveLength(0);
+    });
+  });
+
+  describe("B2: query strings keep their encoding when tracking parameters are removed", () => {
+    it.each([
+      ["%20 in a value", "https://example.com/search?q=a%20b", "https://example.com/search?q=a%20b&utm_source=x"],
+      ["%20 in a value, tracking stored", "https://example.com/search?q=a%20b&utm_source=x", "https://example.com/search?q=a%20b"],
+      ["+ in a value", "https://example.com/search?q=a+b&fbclid=1", "https://example.com/search?q=a+b"],
+      ["valueless parameter", "https://example.com/p?print", "https://example.com/p?print&utm_source=x"],
+      ["empty value", "https://example.com/p?print=", "https://example.com/p?print=&gclid=2"],
+      ["tracking mixed between meaningful parameters", "https://example.com/a?id=7&page=2", "https://example.com/a?utm_source=x&id=7&fbclid=y&page=2&gclid=z"],
+      ["encoded reserved characters", "https://example.com/go?next=%2Fa%3Fb%3D1", "https://example.com/go?utm_medium=m&next=%2Fa%3Fb%3D1"],
+    ])("finds the existing page: %s", async (_label, stored, url) => {
+      expect(await isDuplicate(stored, url)).toBe(true);
+    });
+
+    it.each([
+      ["different value", "https://example.com/search?q=a%20b", "https://example.com/search?q=ab&utm_source=x"],
+      ["different id", "https://example.com/a?id=7&utm_source=x", "https://example.com/a?id=8"],
+      ["extra meaningful parameter", "https://example.com/a?id=7", "https://example.com/a?id=7&page=2&utm_source=x"],
+    ])("keeps different resources apart: %s", async (_label, stored, url) => {
+      expect(await isDuplicate(stored, url)).toBe(false);
+    });
+  });
+});
+
 describe("candidateFilter", () => {
   it("uses the host and path alone for a URL without a query", () => {
     expect(candidateFilter("https://example.com/articles/test")).toEqual({
@@ -592,5 +668,25 @@ describe("candidateFilter", () => {
   it("adds at most four query segments", () => {
     const filter = candidateFilter("https://example.com/a?b=1&c=2&d=3&e=4&f=5") as { and: unknown[] };
     expect(filter.and).toHaveLength(5);
+  });
+
+  it("searches a YouTube video in a playlist by both ids (B1)", () => {
+    expect(candidateFilter("https://www.youtube.com/watch?v=aBcDeFgHiJ1&list=PLcourse")).toEqual({
+      and: [
+        { property: "Link", url: { contains: "aBcDeFgHiJ1" } },
+        { property: "Link", url: { contains: "PLcourse" } },
+      ],
+    });
+    expect(candidateFilter("https://www.youtube.com/playlist?list=PLcourse")).toEqual({
+      property: "Link",
+      url: { contains: "PLcourse" },
+    });
+  });
+
+  it("keeps the host-and-path search for YouTube pages that are not videos or playlists", () => {
+    expect(candidateFilter("https://www.youtube.com/@channel")).toEqual({
+      property: "Link",
+      url: { contains: "www.youtube.com/@channel" },
+    });
   });
 });

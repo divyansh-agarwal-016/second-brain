@@ -411,8 +411,19 @@ export function collectPageSnapshot(): PageSnapshot {
     ),
   };
 
+  // Where this document was loaded. Single-page apps change location.href
+  // with pushState but keep the navigation entry of the original load.
+  let loadedUrl: string | null = null;
+  try {
+    const entry = performance.getEntriesByType("navigation")[0];
+    loadedUrl = entry && typeof entry.name === "string" && entry.name ? entry.name : null;
+  } catch {
+    loadedUrl = null;
+  }
+
   return {
     url: location.href,
+    loadedUrl,
     documentTitle: document.title,
     meta,
     canonicalUrl,

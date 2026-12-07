@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ErrorCode, normalizePageUrl, type ExistingPage } from "@sbc/shared";
+import { ErrorCode, normalizePageUrl, youtubeIds, type ExistingPage } from "@sbc/shared";
 import type { NotionClient } from "./notion-client";
 import {
   fetchContentLibrarySchema,
@@ -17,7 +17,8 @@ import {
  *
  * Matching is exact after normalizePageUrl, the same normalisation the
  * extension applies before saving. Notion's filter is only used to narrow the
- * candidates (Link contains the host and path, and each query segment); every
+ * candidates (Link contains the host and path and each query segment, or a
+ * YouTube link's video and playlist ids); every
  * candidate's stored link is then normalised and compared exactly. A link
  * stored with tracking parameters therefore still matches, and another video
  * on the same /watch path does not.
@@ -66,12 +67,23 @@ export interface DuplicateMatches {
 /**
  * Notion filter for candidates: Link contains the host and path, and each of
  * the first query segments, as they appear in the normalised URL.
+ *
+ * YouTube links are searched by their ids instead: a video can be stored as
+ * youtu.be/ID, watch?v=ID&t=30 or embed/ID, none of which contains the
+ * canonical host and path. Candidates are still compared exactly afterwards.
  */
 export function candidateFilter(normalizedUrl: string): Record<string, unknown> {
   const url = new URL(normalizedUrl);
-  const tokens = [url.host + (url.pathname === "/" ? "" : url.pathname)];
-  if (url.search) {
-    tokens.push(...url.search.slice(1).split("&").filter(Boolean).slice(0, MAX_QUERY_SEGMENTS));
+  const youtube = youtubeIds(normalizedUrl);
+  const tokens: string[] = [];
+  if (youtube) {
+    if (youtube.videoId) tokens.push(youtube.videoId);
+    if (youtube.playlistId) tokens.push(youtube.playlistId);
+  } else {
+    tokens.push(url.host + (url.pathname === "/" ? "" : url.pathname));
+    if (url.search) {
+      tokens.push(...url.search.slice(1).split("&").filter(Boolean).slice(0, MAX_QUERY_SEGMENTS));
+    }
   }
 
   const conditions = tokens.map((token) => ({
