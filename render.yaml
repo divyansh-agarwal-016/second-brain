@@ -1,0 +1,43 @@
+# Optional Render Blueprint for the Second Brain Capture API.
+#
+# Nothing happens until you apply it yourself in the Render Dashboard
+# (New → Blueprint → this repository). See docs/deployment.md.
+#
+# Plan: `free` costs nothing but sleeps after 15 minutes without requests and
+# takes about a minute to wake: the first popup after a pause shows the
+# backend as unreachable until you press Retry. For an always-on API, change
+# `plan` to `0.5c-512mb` (Render's former "Starter", about $7 a month: check
+# render.com/pricing) before applying, or later in the Dashboard.
+services:
+  - type: web
+    name: second-brain-capture-api
+    runtime: node
+    plan: free
+    # Notion's API is hosted in the US; a US region keeps the two or three
+    # Notion calls per save short. Cannot be changed after creation.
+    region: oregon
+    # Builds need the dev dependencies (esbuild), whatever NODE_ENV is.
+    buildCommand: npm ci --include=dev && npm run build:backend
+    startCommand: npm run start:backend
+    healthCheckPath: /health
+    # The in-memory rate limiter assumes exactly one instance.
+    numInstances: 1
+    # Deploy only when you choose to (Dashboard → Manual Deploy), so a push
+    # to main never changes the live API by surprise.
+    autoDeployTrigger: "off"
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      # Render's load balancer is one proxy in front of the app. Verify after
+      # deploying (docs/deployment.md, "Check TRUST_PROXY"); add 1 for every
+      # extra proxy you put in front, such as a CDN.
+      - key: TRUST_PROXY
+        value: "1"
+      # Secrets: Render asks for these once, when the Blueprint is applied.
+      # Never write their values in this file or anywhere in Git.
+      - key: API_TOKEN
+        sync: false
+      - key: NOTION_TOKEN
+        sync: false
+      - key: NOTION_DATABASE_ID
+        sync: false

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   DEVELOPMENT_BACKEND_URL,
   isLocalNetworkHost,
+  isPlaceholderHost,
   resolveBackendUrl,
 } from "../../scripts/backend-url.mjs";
 
@@ -9,12 +10,12 @@ import {
 
 describe("resolveBackendUrl: production builds", () => {
   it.each([
-    ["https://api.example.com", "https://api.example.com"],
-    ["https://api.example.com/", "https://api.example.com"],
-    ["https://sbc.example.org/api", "https://sbc.example.org/api"],
-    ["https://api.example.com:8443", "https://api.example.com:8443"],
+    ["https://second-brain-api.onrender.com", "https://second-brain-api.onrender.com"],
+    ["https://second-brain-api.onrender.com/", "https://second-brain-api.onrender.com"],
+    ["https://sbc.my-domain.dev/api", "https://sbc.my-domain.dev/api"],
+    ["https://api.my-domain.dev:8443", "https://api.my-domain.dev:8443"],
     // A public IP address is unusual but reachable.
-    ["https://203.0.113.7", "https://203.0.113.7"],
+    ["https://8.8.4.4", "https://8.8.4.4"],
   ])("accepts the public https address %s", (value, expected) => {
     expect(resolveBackendUrl(value, "production")).toBe(expected);
   });
@@ -71,6 +72,38 @@ describe("resolveBackendUrl: production builds", () => {
 
   it("rejects something that is not a URL", () => {
     expect(() => resolveBackendUrl("api.example.com", "production")).toThrow(/not a valid URL/);
+  });
+});
+
+describe("resolveBackendUrl: documentation placeholders", () => {
+  it.each([
+    "https://api.example.com",
+    "https://example.org",
+    "https://sbc.example.net/api",
+    "https://api.example",
+    "https://api.invalid",
+    "https://backend.test",
+    "https://203.0.113.7",
+    "https://198.51.100.20",
+    "https://192.0.2.1",
+  ])("refuses %s in a production build", (value) => {
+    expect(() => resolveBackendUrl(value, "production")).toThrow(/documentation placeholder/);
+  });
+
+  it("still allows them in a development build", () => {
+    expect(resolveBackendUrl("https://api.example.com", "development")).toBe("https://api.example.com");
+  });
+
+  it.each([
+    ["example.com", true],
+    ["API.EXAMPLE.COM.", true],
+    ["myexample.com", false],
+    ["example.com.au", false],
+    ["second-brain-api.onrender.com", false],
+    ["203.0.113.255", true],
+    ["203.0.114.1", false],
+  ])("isPlaceholderHost(%s) is %s", (host, expected) => {
+    expect(isPlaceholderHost(host)).toBe(expected);
   });
 });
 

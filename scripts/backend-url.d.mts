@@ -4,3 +4,4 @@ export declare function resolveBackendUrl(
   configuredValue: string | undefined,
   mode: "development" | "production",
 ): string;
+export declare function isPlaceholderHost(hostname: string): boolean;

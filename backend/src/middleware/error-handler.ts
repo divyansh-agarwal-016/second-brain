@@ -5,6 +5,21 @@ import { apiErrorBody } from "../utils/api-error";
 /** Largest JSON body express.json accepts, in KiB (1 KB = 1024 bytes). */
 export const REQUEST_BODY_LIMIT_KB = 64;
 
+/**
+ * The error's stack (or message) and its cause's code, for the server log.
+ * Deliberately not the whole object: errors can carry extra properties such
+ * as request bodies or headers, which must never reach the log.
+ */
+export function describeForLog(error: unknown): string {
+  if (!(error instanceof Error)) return `non-Error value of type ${typeof error}`;
+  const cause = (error as { cause?: unknown }).cause;
+  const causeCode =
+    cause && typeof cause === "object" && typeof (cause as { code?: unknown }).code === "string"
+      ? ` (cause: ${(cause as { code: string }).code})`
+      : "";
+  return `${error.stack ?? `${error.name}: ${error.message}`}${causeCode}`;
+}
+
 export const notFoundHandler: RequestHandler = (_req, res) => {
   res.status(404).json(apiErrorBody(ErrorCode.NOT_FOUND, "Route not found."));
 };
@@ -33,7 +48,7 @@ export const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
     return;
   }
 
-  console.error("Unhandled backend error:", error);
+  console.error(`Unhandled backend error: ${describeForLog(error)}`);
   res
     .status(500)
     .json(apiErrorBody(ErrorCode.INTERNAL, "An unexpected server error occurred."));

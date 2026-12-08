@@ -34,9 +34,21 @@ function main(): void {
     console.log(`Health check: GET /health (locally http://localhost:${env.PORT}/health)`);
   });
 
+  // Hosts send SIGTERM before replacing or stopping the instance and wait
+  // about 30 s. Stop accepting connections, let in-flight requests finish,
+  // and exit anyway after 10 s if a connection stays open.
+  const SHUTDOWN_GRACE_MS = 10_000;
+  let shuttingDown = false;
   const shutdown = (signal: string): void => {
+    if (shuttingDown) return;
+    shuttingDown = true;
     console.log(`${signal} received, shutting down.`);
     server.close(() => process.exit(0));
+    server.closeIdleConnections();
+    setTimeout(() => {
+      console.warn("Shutdown grace period over; exiting with connections still open.");
+      process.exit(0);
+    }, SHUTDOWN_GRACE_MS).unref();
   };
 
   process.on("SIGINT", () => shutdown("SIGINT"));

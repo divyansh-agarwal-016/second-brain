@@ -193,7 +193,7 @@ export function createApp({
 
     if (missing.length > 0) {
       return configError(
-        `Notion is not configured. Set ${missing.join(" and ")} in backend/.env and restart the backend.`,
+        `Notion is not configured. Set ${missing.join(" and ")} in the backend's environment variables (backend/.env when running locally) and restart the backend.`,
       );
     }
 

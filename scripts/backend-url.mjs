@@ -61,6 +61,25 @@ export function isLocalNetworkHost(hostname) {
 }
 
 /**
+ * True for names and addresses reserved for documentation and testing, which
+ * never belong to a real deployment: example.com/.net/.org and their
+ * subdomains, the .example, .invalid and .test top-level domains (RFC 2606,
+ * RFC 6761), and the IPv4 documentation ranges (RFC 5737). A production
+ * build with one of these would ship an extension that cannot reach any API.
+ */
+export function isPlaceholderHost(hostname) {
+  const host = hostname.toLowerCase().replace(/\.$/, "");
+  if (["example.com", "example.net", "example.org"].some((domain) => host === domain || host.endsWith(`.${domain}`))) {
+    return true;
+  }
+  if ([".example", ".invalid", ".test"].some((suffix) => host.endsWith(suffix))) return true;
+  const octets = ipv4Octets(host);
+  if (!octets) return false;
+  const [a, b, c] = octets;
+  return (a === 192 && b === 0 && c === 2) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113);
+}
+
+/**
  * The backend the extension uses until the user changes it in Settings.
  * Development: SBC_API_URL or http://localhost:3000.
  * Production: SBC_API_URL is required and must be an https address on the
@@ -72,7 +91,7 @@ export function resolveBackendUrl(configuredValue, mode) {
   if (!configured) {
     if (mode === "production") {
       throw new Error(
-        "A production build needs the hosted API URL: set SBC_API_URL, for example SBC_API_URL=https://api.example.com npm run build:prod",
+        "A production build needs the hosted API URL: set SBC_API_URL to your deployed backend, for example SBC_API_URL=https://your-api.onrender.com npm run build:prod",
       );
     }
     return DEVELOPMENT_BACKEND_URL;
@@ -95,6 +114,11 @@ export function resolveBackendUrl(configuredValue, mode) {
   if (mode === "production" && isLocalNetworkHost(url.hostname)) {
     throw new Error(
       `SBC_API_URL must be reachable from the internet for a production build, not the local-network address ${url.origin}.`,
+    );
+  }
+  if (mode === "production" && isPlaceholderHost(url.hostname)) {
+    throw new Error(
+      `SBC_API_URL is a documentation placeholder (${url.hostname}), not a deployed backend. Use the URL of your hosted API.`,
     );
   }
   if (url.protocol !== "https:" && !(url.protocol === "http:" && local)) {

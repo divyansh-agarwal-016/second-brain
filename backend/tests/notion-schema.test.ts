@@ -269,7 +269,7 @@ describe("GET /api/notion/schema: authentication and configuration", () => {
       error: {
         code: "NOTION_ERROR",
         message:
-          "Notion is not configured. Set NOTION_TOKEN and NOTION_DATABASE_ID in backend/.env and restart the backend.",
+          "Notion is not configured. Set NOTION_TOKEN and NOTION_DATABASE_ID in the backend's environment variables (backend/.env when running locally) and restart the backend.",
       },
     });
     expect(fetchImpl).not.toHaveBeenCalled();
@@ -320,7 +320,7 @@ describe("GET /api/notion/schema: Notion access errors", () => {
     expect(response.status).toBe(502);
     expect(response.body.error).toEqual({
       code: "NOTION_ERROR",
-      message: "Notion rejected the integration token. Check NOTION_TOKEN in backend/.env (Notion: unauthorized).",
+      message: "Notion rejected the integration token. Check NOTION_TOKEN in the backend's environment variables (Notion: unauthorized).",
     });
     expectNoSecret(response.body);
   });

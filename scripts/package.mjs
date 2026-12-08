@@ -1,7 +1,7 @@
 /**
  * Builds a production extension and zips it for its store.
  *
- *   SBC_API_URL=https://api.example.com node scripts/package.mjs --target chrome|firefox
+ *   SBC_API_URL=https://<your-hosted-api> node scripts/package.mjs --target chrome|firefox
  *
  * Output: dist/packages/second-brain-capture-<target>-<version>.zip, with
  * manifest.json at the root of the zip (what both stores expect). The Firefox
@@ -39,6 +39,19 @@ if (target === "firefox") {
 }
 
 const manifest = JSON.parse(await readFile(path.join(rootDir, sourceDir, "manifest.json"), "utf8"));
+
+// The Firefox add-on ID is permanent once an add-on is listed: AMO ties the
+// listing, updates and users' stored settings to it. Refuse to package a
+// store upload with the placeholder; choose the real ID first (docs/store/).
+const geckoId = manifest.browser_specific_settings?.gecko?.id ?? "";
+if (target === "firefox" && /@example\.(com|org|net)$/i.test(geckoId)) {
+  console.error(
+    `Not packaged: the Firefox add-on ID "${geckoId}" is a placeholder. ` +
+      "Set the permanent ID in extension/manifests/manifest.firefox.json before packaging for addons.mozilla.org.",
+  );
+  process.exit(1);
+}
+
 const filename = `second-brain-capture-${target}-${manifest.version}.zip`;
 
 run(webExt, [

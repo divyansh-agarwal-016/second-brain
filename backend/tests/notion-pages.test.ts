@@ -497,7 +497,7 @@ describe("POST /api/pages: configuration", () => {
     expect(response.status).toBe(503);
     expect(response.body.error).toEqual({
       code: "NOTION_ERROR",
-      message: "Notion is not configured. Set NOTION_TOKEN and NOTION_DATABASE_ID in backend/.env and restart the backend.",
+      message: "Notion is not configured. Set NOTION_TOKEN and NOTION_DATABASE_ID in the backend's environment variables (backend/.env when running locally) and restart the backend.",
     });
     expect(notion.calls).toHaveLength(0);
   });

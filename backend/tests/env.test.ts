@@ -1,9 +1,10 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
 // Never load the developer's real backend/.env into the test process.
 vi.mock("dotenv", () => ({ config: vi.fn() }));
 
-const { loadEnv } = await import("../src/config/env");
+const { EXAMPLE_API_TOKEN, loadEnv } = await import("../src/config/env");
 
 describe("loadEnv: Notion settings", () => {
   it("starts without any Notion settings", () => {
@@ -38,6 +39,13 @@ describe("loadEnv: Notion settings", () => {
 
     expect(env.NOTION_TOKEN).toBe("ntn_example");
     expect(env.NOTION_DATABASE_ID).toBe("1a2b3c4d5e6f40718293a4b5c6d7e8f9");
+  });
+
+  it("refuses the public example token from .env.example", () => {
+    const example = readFileSync(new URL("../.env.example", import.meta.url), "utf8").match(/^API_TOKEN=(.*)$/m)?.[1];
+    expect(example).toBe(EXAMPLE_API_TOKEN);
+    expect(() => loadEnv({ API_TOKEN: EXAMPLE_API_TOKEN })).toThrow(/example value from \.env\.example/);
+    expect(() => loadEnv({ API_TOKEN: ` ${EXAMPLE_API_TOKEN} ` })).toThrow(/example value/);
   });
 
   it("still requires API_TOKEN", () => {

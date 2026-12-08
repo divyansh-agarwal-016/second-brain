@@ -14,6 +14,12 @@ const PLACEHOLDERS = new Set([
   "your_content_library_data_source_id",
 ]);
 
+/**
+ * The API_TOKEN value in .env.example. It is public (it is in this
+ * repository), so a backend started with it would accept anyone: refuse it.
+ */
+export const EXAMPLE_API_TOKEN = "replace-with-a-long-random-token";
+
 /** Shorter API tokens are accepted but reported at startup. */
 export const MIN_API_TOKEN_LENGTH = 32;
 
@@ -75,7 +81,14 @@ const proxyHops = z
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(DEFAULT_PORT),
-  API_TOKEN: z.string().trim().min(1, "API_TOKEN is required"),
+  API_TOKEN: z
+    .string()
+    .trim()
+    .min(1, "API_TOKEN is required")
+    .refine((value) => value !== EXAMPLE_API_TOKEN, {
+      message:
+        "API_TOKEN is still the example value from .env.example, which is public. Generate a new one with: openssl rand -hex 32",
+    }),
   // Notion settings are optional so the backend still starts without them;
   // /api/notion/schema reports what is missing.
   NOTION_TOKEN: optionalSetting,

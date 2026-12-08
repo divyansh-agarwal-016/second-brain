@@ -220,7 +220,7 @@ export function requestFailure(
       return new NotionServiceError(
         502,
         ErrorCode.NOTION_ERROR,
-        `Notion rejected the integration token. Check NOTION_TOKEN in backend/.env${detail}.`,
+        `Notion rejected the integration token. Check NOTION_TOKEN in the backend's environment variables${detail}.`,
       );
     case "not_found":
       return new NotionServiceError(

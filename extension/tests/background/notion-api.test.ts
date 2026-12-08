@@ -81,7 +81,7 @@ describe("requestNotionSchema", () => {
   });
 
   it("passes the backend's Notion configuration error through", async () => {
-    const message = "Notion is not configured. Set NOTION_DATABASE_ID in backend/.env and restart the backend.";
+    const message = "Notion is not configured. Set NOTION_DATABASE_ID in the backend's environment variables (backend/.env when running locally) and restart the backend.";
     const result = await requestNotionSchema(settings, fetchReturning(() => apiError(503, "NOTION_ERROR", message)));
 
     expect(result).toEqual({ ok: false, error: { code: "NOTION_ERROR", message } });
@@ -175,7 +175,7 @@ describe("savePageToNotion", () => {
     [400, "VALIDATION", "Invalid page details. url: required.", "VALIDATION"],
     [422, "UNKNOWN_OPTION", 'Status "In progress" is not an option. Choose one of: Later, Current, Done.', "UNKNOWN_OPTION"],
     [502, "NOTION_ERROR", 'The integration is not allowed to add pages to the Content Library. Make sure it has the "Insert content" capability.', "NOTION_ERROR"],
-    [503, "NOTION_ERROR", "Notion is not configured. Set NOTION_TOKEN in backend/.env and restart the backend.", "NOTION_ERROR"],
+    [503, "NOTION_ERROR", "Notion is not configured. Set NOTION_TOKEN in the backend's environment variables (backend/.env when running locally) and restart the backend.", "NOTION_ERROR"],
     [503, "RATE_LIMITED", "Notion's rate limit was reached, so the page was not created. Try again in 12 seconds.", "RATE_LIMITED"],
   ])("maps HTTP %i %s to a definite %s failure", async (status, code, message, expected) => {
     const result = await savePageToNotion(settings, page, fetchReturning(() => apiError(status, code, message)));
