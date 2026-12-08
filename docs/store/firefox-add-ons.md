@@ -1,152 +1,161 @@
 # Firefox Add-ons (AMO) submission
 
-Prepared text and answers for addons.mozilla.org. **Nothing has been
-submitted or signed.** Read [README.md](README.md) first.
+Everything to enter on addons.mozilla.org. **Nothing has been submitted or
+signed.** Items are marked **READY** (paste as is) or **DECIDE** (needs your
+decision, information or an external step).
 
-## Decision needed first: the permanent add-on ID
-
-`extension/manifests/manifest.firefox.json` contains:
+## Step 1: the permanent add-on ID (DONE)
 
 ```json
-"browser_specific_settings": { "gecko": { "id": "second-brain-capture@example.com" } }
+"browser_specific_settings": { "gecko": { "id": "second-brain-capture@divyansh-agarwal-016.github.io" } }
 ```
 
-That is a **placeholder**, and `npm run package:firefox` refuses to package
-while it is there.
+Chosen by the owner on 2026-12-08 and set in
+`extension/manifests/manifest.firefox.json`. A test
+(`extension/tests/manifests.test.ts`) fails if it changes.
 
-**Why it matters:** the ID is the add-on's identity on AMO and in Firefox.
-- **Permanent:** once a version is uploaded with an ID, every later version
-  must use the same one. Changing it means a new add-on with a new listing.
-  Existing users would not update, and their stored settings (backend URL,
-  token, preferences) would stay with the old add-on.
-- **Format:** either email-like (`name@domain`) or a UUID in braces. It must
-  be unique on AMO. An email-like ID should use a domain you control, so no
-  one else can claim it.
+- **Nothing to obtain from Mozilla.** For a Manifest V3 add-on, the developer
+  chooses the ID and writes it into the manifest before the first upload; AMO
+  only checks that it is unique. (Extension Workshop: "For Manifest V3
+  extensions you must add an ID to your extension's manifest.json file before
+  it's submitted to AMO.")
+- **Format** (MDN, `browser_specific_settings`): email-like, at most 80
+  characters, matching `^[a-zA-Z0-9-._]*@[a-zA-Z0-9-._]+$` (this one: 51
+  characters). It is not an email address and receives no mail.
+- **Never change it.** It is the add-on's permanent identity: updates, the
+  listing and users' saved settings are tied to it. A different ID would be
+  a different add-on, and existing users would not receive its updates.
+- **Uniqueness** is checked by AMO at the first upload. If AMO reports it as
+  taken (unlikely, because only the `divyansh-agarwal-016` GitHub account can
+  own that github.io domain), choose another before any release.
 
-**Options:**
+## Step 2: Package
 
-| ID | Notes |
-| --- | --- |
-| `second-brain-capture@<a domain you own>` | Readable; needs a domain you control |
-| `{<new UUID>}` (for example from `uuidgen`) | Needs no domain; unreadable but guaranteed unique |
-| `second-brain-capture@<your GitHub username>.github.io` | Readable; uses a GitHub Pages domain that only your account can claim |
+| Item | Value | Status |
+| --- | --- | --- |
+| File | `dist/packages/second-brain-capture-firefox-0.1.0.zip`, linted with `web-ext lint --warnings-as-errors` by the package command | READY |
+| Manifest | Version 3, background event page (`background.scripts`), Firefox 140+ (desktop), 142+ (Android) | READY |
+| Built-in backend | `https://second-brain-7q4d.onrender.com` | READY |
+| Remote code | None; no `eval`. Zod runs in its eval-free mode. Default extension CSP | READY |
 
-Choose one, set it in the manifest, and never change it afterwards. It was
-deliberately **not** chosen for you.
+## Step 3: Distribution channel (DECIDE)
 
-## Distribution: listed or self-distributed
+| Channel | Review | Who can install |
+| --- | --- | --- |
+| **On this site** (listed: public) | Automated, then human review, which can happen after publication | Anyone, from the public listing |
+| **On your own** (unlisted, self-distributed) | Automated signing only | Anyone you give the signed `.xpi` to |
 
-| Channel | Review | Who can install | Fits |
-| --- | --- | --- | --- |
-| **On this site** (listed) | Automated, then human review that can happen after publication | Anyone, from the public listing | A product strangers can use: see README.md |
-| **On your own** (unlisted) | Automated signing only | Anyone you give the signed `.xpi` to | A personal instance, or a small group that runs their own backends |
+A public listing needs everything below. Self-distribution needs only the
+package and the source code.
 
-For personal use, **On your own** is enough: upload the ZIP, download the
-signed `.xpi` and install it in Firefox (**about:addons → ⚙ → Install Add-on
-From File**). It keeps working after restarts, unlike a temporary add-on.
-Updates are uploaded the same way, with a higher version.
+## Step 4: Source code (READY: instructions)
 
-## Package
+esbuild **bundles** the TypeScript sources, so AMO requires the source code
+with **every** version. The output is not minified.
 
-- **File:** `dist/packages/second-brain-capture-firefox-<version>.zip`,
-  built by `SBC_API_URL=https://<your-api> npm run package:firefox`. That
-  command runs `web-ext lint --warnings-as-errors` first.
-- **Manifest V3**, background event page (`background.scripts`).
-  `strict_min_version` 140.0 (desktop) and 142.0 (Android).
-- **No remote code, no `eval`.** Zod runs in its eval-free mode
-  (`jitless`). The default extension CSP is unchanged.
-
-## Source code (required)
-
-esbuild **bundles** (combines) the TypeScript sources, so AMO requires the
-source code with **every** version. The output is not minified.
-
-Create the source archive from the exact commit you packaged. `git archive`
-includes only tracked files, so `.env`, `node_modules` and `dist` are left
-out:
+From the exact commit that was packaged (only tracked files are included,
+so `.env`, `node_modules` and `dist` are left out):
 
 ```bash
-git archive --format=zip -o dist/second-brain-capture-source-<version>.zip HEAD
+git archive --format=zip -o dist/second-brain-capture-source-0.1.0.zip HEAD
 ```
 
-**Notes to reviewer** (paste, and fill in the URL used for the package):
+**Notes to reviewer** (paste):
 
-> **Build environment:** any OS with Node.js 24 (tested with 24.18; AMO's
-> default 24.14 is fine) and npm 10 or 11. No other tools.
->
-> **Build:**
-> ```
-> npm ci
-> SBC_API_URL=[THE EXACT URL USED] npm run build:prod:firefox
-> ```
-> The output is `dist/firefox/`, identical to the uploaded package.
-> `npm run package:firefox` additionally lints it with web-ext and zips it.
-> `SBC_API_URL` is the backend address built in as the default; it is not a
-> secret.
->
-> **Build steps:** `scripts/build.mjs` bundles `extension/src` with esbuild
-> (bundled, not minified), copies the HTML, CSS and icons, and writes the
-> Firefox manifest from `extension/manifests/manifest.firefox.json`.
->
-> **What the extension does:** when the user opens the popup, it reads the
-> current tab's title, link and meta tags (via `activeTab` + `scripting`,
-> read-only) and, when the user chooses Save, sends the title, link and the
-> user's chosen labels and note to the user's configured backend, which
-> creates a page in the user's Notion database. It contacts no other server.
->
-> **Testing:** the extension needs its backend and an API token: [DEMO BACKEND
-> AND TOKEN, if you provide one, see README.md].
+```text
+BUILD ENVIRONMENT: any OS with Node.js 24 (tested with 24.18; AMO's default 24.14 works) and npm 10 or 11. No other tools.
 
-## Listing text
+BUILD:
+  npm ci
+  SBC_API_URL=https://second-brain-7q4d.onrender.com npm run build:prod:firefox
+The output is dist/firefox/, identical to the uploaded package. "npm run package:firefox" additionally lints it with web-ext and zips it. SBC_API_URL is the default backend address built into the extension; it is not a secret.
 
-**Name:** `Second Brain Capture`
+HOW IT IS BUILT: scripts/build.mjs bundles extension/src with esbuild (bundled, not minified), copies the HTML, CSS and icons, and writes the manifest from extension/manifests/manifest.firefox.json.
 
-**Summary** (250 characters at most):
+WHAT IT DOES: when the user opens the popup, it reads the current tab's title, link and meta tags (activeTab + scripting, read-only). When the user chooses Save, it sends the title, link, the user's chosen labels and optional note, with the user's API token, to the backend configured in Settings, which creates a page in the user's own Notion database. It contacts no other server.
 
-> Save YouTube videos, playlists, Medium and Substack articles and any web
-> page to your Notion Content Library: clean title and link, your own labels
-> from Notion, an optional note and a duplicate check. Requires a Second Brain
-> Capture backend.
+TESTING: the extension needs a backend and an API token: [DEMO BACKEND URL AND TOKEN, see chrome-web-store.md "Test instructions"].
+```
 
-**Description:** use the Chrome description in
-[chrome-web-store.md](chrome-web-store.md). Keep the "Requires a backend"
-paragraph and the Notion trademark note.
+## Step 5: Listing (public listing only)
 
-**Category:** Bookmarks (alternatively Other). Categories change: pick
-the closest one offered.
+**Name:** `Second Brain Capture`. READY
 
-**Tags:** notion, productivity, bookmarks, read later, youtube.
+**Summary** (245 of 250 characters). READY
 
-**Support:** [support email or URL]. **Homepage:** [repository or project
-page].
+```text
+Save YouTube videos and playlists, Medium and Substack articles and any web page to your own Notion Content Library: clean title and link, your own Notion labels, a note and a duplicate check. Needs the free Notion template and your own backend.
+```
 
-**Privacy policy:** required, because the add-on transmits data. Paste the
-text of `privacy-policy.md` (AMO hosts it on the listing).
+**Description.** READY: plain text with full addresses (AMO turns them into
+links).
 
-**License:** choose one on submission. The repository does not declare a
-license yet: decide which one before a public listing.
+```text
+Save what you read and watch into your own Notion Content Library in a few seconds.
 
-## Data collection declaration
+GET THE NOTION TEMPLATE FIRST
+Second Brain Capture saves into a Content Library database in your own Notion workspace. Duplicate the free template into your workspace:
+https://wiggly-fruitadens-61f.notion.site/Content-Library-Template-42ebf3596d2d803789a1e2cf6235ac24?source=copy_link
+The add-on's Settings page links to it too.
 
-The manifest already declares, as Firefox requires for add-ons that
-transmit data:
+WHAT IT DOES
+Open Second Brain Capture on a YouTube video or playlist, a Medium or Substack article, or any blog or web page. It fills in a clean title and link (tracking parameters removed) and suggests a type. You choose Type, Status, Category and Next Action from the options in your own Notion database, add an optional note on why you are saving it, and select Save to Notion. Each save adds a new page to your Content Library.
+
+• Options come live from your Notion database: change them in Notion and the add-on follows.
+• Duplicate check: if the link is already in your library, open the existing page instead of saving it twice.
+• Edit the title or link before saving.
+• Remembers your last choices. Light and dark themes.
+• Existing Notion pages are never changed, and nothing runs on a page until you open the add-on there.
+• No analytics or tracking.
+
+WHAT YOU NEED
+Second Brain Capture saves through a small backend that you run, which holds your Notion connection, so your Notion token never enters the browser. There is no shared account to sign up for: each user runs their own backend, connected to their own Notion.
+1. Duplicate the Notion template (link above).
+2. Create a Notion connection and give it access to your copy.
+3. Deploy the backend: for free on Render (step-by-step guide below), or on your own computer or server.
+4. In the add-on's Settings, enter your backend's address and the API token you chose for it. The pre-filled address is the developer's private backend: replace it with yours.
+
+Setup guide (Notion, Render, self-hosting):
+https://github.com/divyansh-agarwal-016/second-brain#readme
+
+Notion is a trademark of Notion Labs, Inc. Second Brain Capture is an independent project, not made by or affiliated with Notion.
+```
+
+**Category:** Bookmarks (alternatively Other). DECIDE: pick the closest
+category offered.
+
+**Tags:** notion, productivity, bookmarks, read later, youtube. READY
+
+| Field | Value | Status |
+| --- | --- | --- |
+| Homepage | `https://github.com/divyansh-agarwal-016/second-brain` | READY |
+| Support website | `https://github.com/divyansh-agarwal-016/second-brain/issues`, if Issues is enabled | DECIDE |
+| Support email | Optional; a real address is public | DECIDE |
+| License | Required choice on submission; the repository has no license yet | DECIDE |
+| Privacy policy | Required (the add-on transmits data). Paste [privacy-policy.md](privacy-policy.md) once its two bracketed items are filled in | DECIDE |
+| Screenshots | [screenshots.md](screenshots.md); none exist yet | DECIDE |
+
+## Data collection declaration (READY)
+
+Declared in the manifest, as Firefox requires for new add-ons (Firefox shows
+it at install; the user must accept it to install):
 
 ```json
-"data_collection_permissions": { "required": ["websiteActivity", "websiteContent"] }
+"data_collection_permissions": {
+  "required": ["browsingActivity", "websiteContent", "authenticationInfo"]
+}
 ```
 
-- **`websiteActivity`:** the link of the page being saved (and of a stale
-  YouTube video, for the title lookup).
-- **`websiteContent`:** the page title being saved.
+| Category | Mozilla's definition | What the add-on sends |
+| --- | --- | --- |
+| `browsingActivity` | Websites visited, "such as specific URLs" | The link of the page being saved (and of a YouTube video whose page data looks out of date) |
+| `websiteContent` | Anything visible on a website, such as text | The page title being saved |
+| `authenticationInfo` | Credentials, such as passwords | The API token the user enters, sent to the user's backend |
 
-Firefox shows these at install. They match the privacy policy.
-
-`authenticationInfo` is not declared: the API token is a credential for
-the extension's own backend, not the user's credentials for a website.
-Mozilla's reviewers may see it differently. If they ask, adding it is a
-manifest change and a new version.
+These match the Chrome disclosures and the privacy policy. A test
+(`extension/tests/manifests.test.ts`) keeps the manifest in step.
 
 ## Screenshots
 
-AMO accepts PNG/JPG; 1280×800 works well. Use the same set as Chrome:
+AMO accepts PNG or JPG; 1280×800 works well. Use the same set as Chrome:
 [screenshots.md](screenshots.md).

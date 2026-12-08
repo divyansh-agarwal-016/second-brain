@@ -28,10 +28,10 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "second-brain-capture@example.com",
+      "id": "second-brain-capture@divyansh-agarwal-016.github.io",
       "strict_min_version": "140.0",
       "data_collection_permissions": {
-        "required": ["websiteActivity", "websiteContent"]
+        "required": ["browsingActivity", "websiteContent", "authenticationInfo"]
       }
     },
     "gecko_android": {

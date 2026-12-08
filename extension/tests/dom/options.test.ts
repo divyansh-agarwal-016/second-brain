@@ -215,3 +215,18 @@ describe("settings: theme", () => {
     expect(theme()).toBe("light");
   });
 });
+
+describe("settings: Notion template", () => {
+  it("offers the Content Library template as a link that opens in a new tab", async () => {
+    await openSettings(fake);
+    const link = byId<HTMLAnchorElement>("template-link");
+
+    expect(link.hidden).toBe(false);
+    expect(link.textContent?.trim()).toBe("Get Notion Template");
+    expect(link.getAttribute("href")).toBe(
+      "https://wiggly-fruitadens-61f.notion.site/Content-Library-Template-42ebf3596d2d803789a1e2cf6235ac24?source=copy_link",
+    );
+    expect(link.target).toBe("_blank");
+    expect(text("template-heading")).toBe("Your Notion Content Library");
+  });
+});

@@ -1,8 +1,8 @@
 # Privacy Policy: Second Brain Capture
 
-*Draft prepared for store submission. Review it, fill in the bracketed
-items, and publish it at a stable public URL before submitting. Effective
-date: [DATE OF FIRST PUBLICATION].*
+*Draft prepared for store submission. Fill in the two bracketed items
+(effective date and contact), then publish it at a stable public URL before
+submitting. Effective date: [DATE OF FIRST PUBLICATION].*
 
 Second Brain Capture is a browser extension that saves the web page you are
 viewing to a Notion database, through a backend server ("the backend") that
@@ -23,11 +23,18 @@ extension handles, where it goes, and what is kept.
 ## Who operates the backend
 
 The extension talks only to one backend: the address entered in its
-Settings. By default, that is [OPERATOR NAME]'s server at
-`[PRODUCTION BACKEND URL]`, which is connected to [OPERATOR NAME]'s own
-Notion database and only accepts requests carrying its private API token.
-If you run your own backend and enter its address in Settings, the
-extension talks only to yours, and you are its operator.
+Settings. **To use the extension, you run your own backend**, connected to
+your own Notion database, and enter its address. The extension then talks
+only to yours, and you are its operator. The developer receives nothing from
+your use of the extension.
+
+Published builds come with the developer's own backend
+(`https://second-brain-7q4d.onrender.com`) as the pre-filled address. That
+backend is private: it is connected to the developer's Notion database and
+refuses every request without the developer's API token. If you leave that
+address in place, the only requests that reach it are the status checks made
+when the popup opens. They contain no page data and are refused, but its
+host's access logs may record your IP address (see below).
 
 The operator of the backend you use can receive the data described below.
 
@@ -66,6 +73,9 @@ The extension sends to the backend:
 - your choices for Type, Status, Category and Next Action;
 - your optional note ("Why are you saving this?").
 
+Every request to the backend also carries the **API token** you entered in
+Settings, which proves to your backend that the request is yours.
+
 The backend first asks Notion whether a page with the same link already
 exists, then creates a new page in the Notion database with these values.
 The page's description, preview image and text are **never** sent.
@@ -91,7 +101,8 @@ Uninstalling the extension deletes all of it.
   the pages in your workspace is covered by Notion's own privacy policy.
 - **Keeps no copy.** It has no database and does not write request contents
   to its logs.
-- The hosting provider of the backend ([HOSTING PROVIDER, e.g. Render]) may
+- The backend's hosting provider (for the developer's backend:
+  [Render](https://render.com); for yours: whichever host you choose) may
   keep standard access logs, such as the time, the requested path, the
   response status and the client IP address, for its own operation and
   security. For YouTube lookups, the requested path includes the video's
