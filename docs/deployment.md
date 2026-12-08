@@ -123,12 +123,14 @@ deploys**.
 | --- | --- |
 | Language / Runtime | Node |
 | Branch | `main` |
+| Region | A US region (Oregon or Virginia), closest to Notion's API. Cannot be changed after creation |
 | Root Directory | *(empty: the repository root)* |
 | Build Command | `npm ci --include=dev && npm run build:backend` |
 | Start Command | `npm run start:backend` |
 | Instance Type | Free, or Starter for always-on |
-| Health Check Path | `/health` (under **Advanced**) |
-| Auto-Deploy | Off, if you want to decide when the live API changes |
+| Instances | 1 (the default). The rate limiter counts in memory, per instance |
+| Health Check Path | `/health` (under **Advanced**). The grey `/healthz` shown there is only placeholder text: type `/health` |
+| Auto-Deploy | "On Commit" redeploys on every push to `main`; Off if you want to decide when the live API changes |
 
 Under **Environment**, add the variables from section 4, including
 `NODE_VERSION=24` and `TRUST_PROXY=1`. Then **Create Web Service**.
